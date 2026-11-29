@@ -1,5 +1,5 @@
 #!/bin/bash
-# ReXUI v2.0.2 installer
+# ReXUI v2.0.3 installer
 # Self-hosted SSH + Xray panel: SSH, SSL, SSH WebSocket (+TLS), UDPGW, Xray (VLESS XHTTP TLS / TCP TLS / Reality / XHTTP, Trojan), OpenVPN (TCP + HTTP proxy), Hysteria2 (UDP), WireGuard, DNS tunnel (dnstt) + V2Ray,
 # web panel with users, subscriptions, data and device limits, Telegram alerts, backups, 2FA, and a terminal menu.
 # Run as root on Ubuntu or Debian:  bash install.sh   (running it again updates ReXUI and keeps users and settings)
@@ -175,6 +175,16 @@ async def h(r,w):
             if ip: real=ip; p=(ip,p[1])
             if not d: return w.close()
         log(p,'payload',repr(d[:150]))
+        mf=await to_ssh(r,w,d,real)
+    except Exception as e: log(p,'error',repr(e)); w.close()
+    finally:
+        if mf:
+            try: os.remove(mf)
+            except OSError: pass
+async def to_ssh(r,w,d,real):
+    """Answer an HTTP payload (101 / 200) if there is one, then join the user to SSH. Returns the map file to remove."""
+    mf=None
+    try:
         if d.startswith(M):
             while b'\r\n\r\n' not in d:
                 x=await asyncio.wait_for(r.read(65536),20)
@@ -188,13 +198,48 @@ async def h(r,w):
                 with open(mf,'w') as f: f.write(real)
             except OSError: mf=None
         await asyncio.gather(up(r,w,sw,d),pipe(sr,w))
-    except Exception as e: log(p,'error',repr(e)); w.close()
-    finally:
-        if mf:
-            try: os.remove(mf)
-            except OSError: pass
+    except Exception as e: log('ssh error',repr(e)); w.close()
+    return mf
+# DNS tunnel (dnstt) sends every stream here: SSH ("SlowDNS" in HTTP Custom / HTTP Injector) goes to SSH,
+# everything else (VLESS of DNS users) goes to Xray. An SSH client that waits for the server first is SSH too.
+DMUX=10812; DXR=('127.0.0.1',10809)
+DB=[0,set()]
+def dblk():
+    try:
+        t=os.stat(MAPD+'/dnsblock').st_mtime
+        if t!=DB[0]: DB[0]=t; DB[1]=set(open(MAPD+'/dnsblock').read().split())
+    except OSError: DB[1]=set()
+    return DB[1]
+async def hm(r,w):
+    try:
+        nd(w)
+        try: d=await asyncio.wait_for(r.read(65536),2)
+        except asyncio.TimeoutError: d=b''
+        src=None
+        while d and len(d)<8 and b'RXD1'.startswith(d[:4]):      # the session id may come in pieces
+            x=await asyncio.wait_for(r.read(65536),5)
+            if not x: break
+            d+=x
+        if d[:4]==b'RXD1' and len(d)>=8:        # ReXUI dnstt: 4-byte session id first (one per phone)
+            c=int.from_bytes(d[4:8],'big'); d=d[8:]
+            src='127.%d.%d.%d'%(10+c%240,(c>>8)&255,1+(c>>16)%254)   # own local address per phone, so Xray counts every device
+            if not d:
+                try: d=await asyncio.wait_for(r.read(65536),2)
+                except asyncio.TimeoutError: d=b''
+        if r.at_eof() and not d: return w.close()
+        if d[:1]==b'\x00':                       # VLESS (version 0): a DNS user's V2Ray
+            if src and src in dblk(): return w.close()   # over the device limit (the panel decides)
+            try: sr,sw=await asyncio.open_connection(*DXR,local_addr=(src,0) if src else None)
+            except OSError: sr,sw=await asyncio.open_connection(*DXR)
+            nd(sw); sw.write(d); await sw.drain()
+            return await asyncio.gather(pipe(r,sw),pipe(sr,w))
+        log('dns','payload',repr(d[:150]))
+        await to_ssh(r,w,d,None)                 # SSH, with or without an HTTP payload in front (HTTP Custom / Injector)
+    except Exception as e: log('dns mux error',repr(e)); w.close()
 async def main():
     s=await asyncio.start_server(h,'0.0.0.0',LP)
+    try: m=await asyncio.start_server(hm,'127.0.0.1',DMUX)
+    except OSError as e: log('dns mux:',e); m=None
     async with s: await s.serve_forever()
 asyncio.run(main())
 PYW
@@ -334,10 +379,11 @@ if command -v wg >/dev/null && ! { ip link add rxwg-test type wireguard 2>/dev/n
 fi
 
 echo "DNS tunnel (dnstt $DNSTTV)"
-if [ -x /usr/local/bin/dnstt-server ]; then echo "DNS tunnel is installed"
+DMK=/usr/local/lib/rexui/dnstt-rxd1   # marks a dnstt-server that sends its session id (one id per phone = real device count)
+if [ -x /usr/local/bin/dnstt-server ] && [ -f $DMK ]; then echo "DNS tunnel is installed"
 else
   case $(uname -m) in x86_64) GA=amd64;; aarch64|arm64) GA=arm64;; *) GA=;; esac
-  GT=$(mktemp -d)
+  GT=$(mktemp -d -p /var/tmp rexui-go.XXXXXX); mkdir -p $GT/tmp   # not /tmp: on Debian 13 /tmp is in RAM and too small for Go
   GF=$( [ -n "$GA" ] && curl -fsSL --max-time 60 "https://go.dev/dl/?mode=json" 2>/dev/null | python3 -c "
 import json,sys
 for r in json.load(sys.stdin):
@@ -345,8 +391,28 @@ for r in json.load(sys.stdin):
         if f['os']=='linux' and f['arch']=='$GA' and f['kind']=='archive': print(f['filename'],f['sha256']); sys.exit()" 2>/dev/null || true)
   if [ -n "$GF" ] && echo "Building the DNS tunnel from source (1-3 minutes)..." && curl -fsSL --max-time 600 -o $GT/go.tgz "https://go.dev/dl/${GF% *}" && [ "$(sha256sum $GT/go.tgz | awk '{print $1}')" = "${GF#* }" ]; then
     tar -C $GT -xzf $GT/go.tgz
-    if GOPATH=$GT/gp GOCACHE=$GT/gc GOBIN=/usr/local/bin GOTOOLCHAIN=local $GT/go/bin/go install "www.bamsoftware.com/git/dnstt.git/dnstt-server@$DNSTTV" >/dev/null 2>&1; then echo "DNS tunnel installed"
+    GE="env GOPATH=$GT/gp GOCACHE=$GT/gc GOTMPDIR=$GT/tmp GOTOOLCHAIN=local GOFLAGS=-mod=mod"; OK=; RXD=
+    SD=$($GE $GT/go/bin/go mod download -json "www.bamsoftware.com/git/dnstt.git@$DNSTTV" 2>/dev/null | python3 -c "import json,sys;print(json.load(sys.stdin)['Dir'])" 2>/dev/null || true)
+    if [ -n "$SD" ] && cp -r "$SD" $GT/src && chmod -R u+w $GT/src && python3 - $GT/src/dnstt-server/main.go <<'DPATCH'
+import re,sys
+p=sys.argv[1]; s=open(p).read()
+m=re.search(r'func handleStream\([^)]*\bconv uint32\b[^{]*\{',s)
+if not m: sys.exit(1)
+d=re.compile(r'\n(\s*)(\w+), err :?= [\w.]*Dial\w*\(').search(s,m.end())
+if not d: sys.exit(1)
+c=re.compile(r'\n(\s*)defer %s\.Close\(\)'%d.group(2)).search(s,d.end())
+if not c or s.find('\nfunc ',m.end(),c.start())>=0: sys.exit(1)
+j=c.end()
+s=s[:j]+"\n%s%s.Write([]byte{'R', 'X', 'D', '1', byte(conv >> 24), byte(conv >> 16), byte(conv >> 8), byte(conv)}) // ReXUI: session id, so every phone is counted"%(c.group(1),d.group(2))+s[j:]
+open(p,'w').write(s)
+DPATCH
+    then (cd $GT/src && $GE $GT/go/bin/go build -o $GT/dnstt-server ./dnstt-server >/dev/null 2>&1) && OK=1 && RXD=1; fi
+    [ -z "$OK" ] && $GE GOBIN=$GT $GT/go/bin/go install "www.bamsoftware.com/git/dnstt.git/dnstt-server@$DNSTTV" >/dev/null 2>&1 && OK=1
+    if [ -n "$OK" ] && install -m 755 $GT/dnstt-server /usr/local/bin/dnstt-server.new && mv -f /usr/local/bin/dnstt-server.new /usr/local/bin/dnstt-server; then
+      mkdir -p ${DMK%/*}; if [ -n "$RXD" ]; then touch $DMK; echo "DNS tunnel installed (counts every device)"; else rm -f $DMK; echo "DNS tunnel installed"; fi
+    elif [ -x /usr/local/bin/dnstt-server ]; then echo "WARNING: the DNS tunnel could not be rebuilt, the old one is kept"
     else echo "WARNING: the DNS tunnel could not be built, DNS users will not work until you run the installer again"; fi
+  elif [ -x /usr/local/bin/dnstt-server ]; then echo "WARNING: Go could not be downloaded, the old DNS tunnel is kept"
   else echo "WARNING: Go could not be downloaded or checked, the DNS tunnel was not installed"; fi
   rm -rf $GT
 fi
@@ -1178,7 +1244,7 @@ def detail(n):
     return {'name':u['name'],'pw':u['pw'],'uuid':u['uuid'],'exp':u['exp'],'lim':u['lim'],'used':u['up']+u['down'],'up':u['up'],'down':u['down'],
             'sni':u['sni'],'host':u['host'],'rtarget':u.get('rtarget',''),'rsni_u':u.get('rsni',''),'cdn':u.get('cdn',''),'rt':ureal(u,s)[0],'rport':rport(ureal(u,s)[0],s),'ibs':u.get('ibs'),'st':ustate(u),'created':u.get('created',''),'dev':u.get('dev',0),'rday':u.get('rday',0),
             'note':u.get('note',''),'hist':hist30(u),'fdays':u.get('fdays',0),'trial':u.get('trial',False),'expts':u.get('expts',0),'reason':u.get('reason',''),'kind':kind(u),
-            'ssh':ssh_on().get(u['name'],0),'sips':ssh_ips().get(u['name'],[]),'ips':xips_on(u['name']),'ovpn':ov_info(u),'hy2':hy_info(u),'wg':wg_info(u),'dns':dns_info(u),'pays':[{'name':p['name'],'mode':p['mode'],'note':p.get('note',''),'text':pay_render(p)} for p in pay_load() if p.get('show') and hassh(u)],'sub':sub_url(u),'jsub':sub_url(u)+'/json' if hasx(u) and sload().get('jsub',True) else '','links':[dict({'name':l[0],'url':l[1]},**({'alt':l[2]} if len(l)>2 and l[2] else {}),**({'json':json_cfg(l[1])} if l[1].startswith(('vless://','trojan://','vmess://')) else {})) for l in links(u)],
+            'ssh':ssh_on().get(u['name'],0),'sips':ssh_ips().get(u['name'],[]),'ips':xips_on(u['name']),'ovpn':ov_info(u),'hy2':hy_info(u),'wg':wg_info(u),'dns':dns_info(u),'sdns':sdns_info(u),'pays':[{'name':p['name'],'mode':p['mode'],'note':p.get('note',''),'text':pay_render(p)} for p in pay_load() if p.get('show') and hassh(u)],'sub':sub_url(u),'jsub':sub_url(u)+'/json' if hasx(u) and sload().get('jsub',True) else '','links':[dict({'name':l[0],'url':l[1]},**({'alt':l[2]} if len(l)>2 and l[2] else {}),**({'json':json_cfg(l[1])} if l[1].startswith(('vless://','trojan://','vmess://')) else {})) for l in links(u)],
             'addr':a,'whost':u['host'] or s['host'] or ci['domain'] or a,'path':s['path'],'rsni':s['rsni'],
             'plaindomain':bool((s['addr'] and re.search('[a-z]',s['addr'])) or ci['domain']),
             'ports':dict({k:str(P(k,d)) for k,d in (('SSH_PORT',22),('UDPGW_PORT',7300))},**{k:str(v) for k,v in h_uports(u)[0].items()}),
@@ -1230,7 +1296,7 @@ def ib_hports():
     r={P(k,d):n for k,d,n in (('SSH_PORT',22,'SSH'),('WS_PORT',8880,'SSH WebSocket'),('WSTLS_PORT',2083,'SSH WebSocket TLS'),('PANEL_PORT',0,'the panel'),
        ('UDPGW_PORT',7300,'UDPGW'),('OVPN1_PORT',1194,'OpenVPN'),('OVPN2_PORT',110,'OpenVPN'),('SQUID_PORT',3128,'the HTTP proxy'))}
     if not (h_on() and P('SSL_PORT',443)==443): r[P('SSL_PORT',443)]='SSH SSL'
-    for p in (10085,10088,10443,FBP,DNSUP): r[p]='ReXUI (inside)'
+    for p in (10085,10088,10443,FBP,DNSUP,DNSMUX): r[p]='ReXUI (inside)'
     for t,p in (sload().get('rports') or {}).items(): r[p]='a Reality target of a user'
     r.pop(0,None); return r
 AUTOP={('vless','httpupgrade'):'/vhu',('trojan','ws'):'/tws',('trojan','httpupgrade'):'/thu',('trojan','xhttp'):'/txh'}
@@ -1293,6 +1359,7 @@ def ib_stream(x,cert=None):
     if net=='tcp' and x.get('obfs'):
         st['tcpSettings']={'header':{'type':'http','request':{'path':[x.get('obpath') or '/'],'headers':{'Host':[x.get('obhost') or 'www.bing.com']}}}}
     if x.get('tfo'): st['sockopt']={'tcpFastOpen':True}
+    if net in ('ws','httpupgrade','xhttp'): st['sockopt']=dict(st.get('sockopt') or {},trustedXForwardedFor=['X-Forwarded-For'])   # real user IP when it comes through Cloudflare (device count, online map)
     f=x.get('frag') or {}
     if f.get('on'): st['finalmask']={'tcp':[{'type':'fragment','settings':{'packets':f.get('packets') or 'tlshello','lengths':[f.get('lengths') or '100-200'],'delays':[f.get('delays') or '10-20']}}]}
     return st
@@ -1893,7 +1960,7 @@ def xray_apply(force=False):
         for x,sk in h_proutes():   # inbounds with their own path behind HAProxy (443 mode): plain listener on a unix socket
             st=ib_stream(dict(x,sec='none',cdn=False),cert); st['security']='none'
             for k_ in ('tlsSettings','realitySettings'): st.pop(k_,None)
-            st['sockopt']=dict(st.get('sockopt') or {},acceptProxyProtocol=True)
+            st['sockopt']=dict(st.get('sockopt') or {},acceptProxyProtocol=True,trustedXForwardedFor=['X-Forwarded-For'])
             vs={'clients':[cli(u,x['proto']) for u in prm.get(x['id'],[])]}
             if x['proto']=='vless': vs['decryption']='none'
             ibs.append({'tag':'hp-%s'%x['id'],'listen':sk+',0666','port':0,'protocol':x['proto'],'settings':vs,'streamSettings':st,'sniffing':ib_sniff(x)})
@@ -2081,10 +2148,24 @@ def devices():
         for _,pid in s[lim:]: run('kill','-9',str(pid))
         ips=sorted(IPSEEN.get(n,{}).items(),key=lambda x:x[1][0])
         for ip,_ in ips[lim:]:
-            if BANS.get(ip,0)<now and not shared(ip,n): BANS[ip]=now+BANT; log('device limit: blocked',ip,'for',n)
-    bans_apply()
+            if ip.startswith('127.'):
+                if DBLK.get(ip,0)<now: DBLK[ip]=now+BANT; log('device limit: blocked a DNS device of',n)
+            elif BANS.get(ip,0)<now and not shared(ip,n): BANS[ip]=now+BANT; log('device limit: blocked',ip,'for',n)
+    bans_apply(); dblk_write()
     try: ov_devices(uload())
     except Exception as e: log('openvpn devices:',repr(e))
+DBLK={}; DBLKW=[None]
+def dblk_write():
+    """DNS tunnel devices over the limit: ws-ssh refuses their new connections (they all come from 127.x.x.x)."""
+    now=time.time()
+    for ip in [ip for ip,t in DBLK.items() if t<=now]: DBLK.pop(ip)
+    cur=tuple(sorted(DBLK))
+    if cur==DBLKW[0]: return
+    try:
+        os.makedirs(WSMAP,exist_ok=True); f=WSMAP+'/dnsblock'
+        with open(f+'.t','w') as o: o.write('\n'.join(cur))
+        os.replace(f+'.t',f); DBLKW[0]=cur
+    except OSError: pass
 def online():
     ss=ssh_on(); si=ssh_ips(); out=[]
     for u in uload():
@@ -2748,7 +2829,8 @@ def wg_restore(o):
     if ok: os.makedirs(WGD,exist_ok=True); os.chmod(WGD,0o700); wtext(WGD+'/server.key',k+'\n'); WGST['cfg']=None
 
 # ---------- DNS tunnel (dnstt) + V2Ray ----------
-DNSD=T+'/dns'; DNSBIN='/usr/local/bin/dnstt-server'; DNSUP=10809; DNSL=threading.Lock(); DNSRULE=[None]
+DNSCNT='/usr/local/lib/rexui/dnstt-rxd1'; DNSD=T+'/dns'; DNSBIN='/usr/local/bin/dnstt-server'; DNSUP=10809; DNSMUX=10812;   # dnstt -> ws-ssh mux (SSH or Xray)
+DNSL=threading.Lock(); DNSRULE=[None]
 def dns_on(): return os.path.exists(DNSBIN)
 def hasdns(u): return kind(u)=='dns'
 def dns_ns(): return sload()['dns_ns']
@@ -2766,7 +2848,7 @@ def dns_setup(restart=True):
     with DNSL:
         dns_keys(); ns=dns_ns()
         sh='#!/bin/sh\n# ReXUI DNS tunnel. Made by the panel, changes are overwritten.\n'+(
-            'exec %s -udp :5300 -privkey-file %s/server.key %s 127.0.0.1:%d\n'%(DNSBIN,DNSD,ns,DNSUP) if ns else 'echo "Set the DNS tunnel domain in the panel (Settings -> DNS)"; exit 0\n')
+            'exec %s -udp :5300 -privkey-file %s/server.key %s 127.0.0.1:%d\n'%(DNSBIN,DNSD,ns,DNSMUX) if ns else 'echo "Set the DNS tunnel domain in the panel (Settings -> DNS)"; exit 0\n')
         ch=wtext(DNSD+'/run.sh',sh,0o700)
         if restart and (ch or (ns and run('systemctl','is-active','--quiet','rexui-dns').returncode)):
             run('systemctl','enable' if ns else 'disable','rexui-dns'); run('systemctl','restart' if ns else 'stop','rexui-dns')
@@ -2794,11 +2876,15 @@ def dns_set(d):
 def dns_links(u,s=None):
     s=s or sload()
     return [('V2Ray inside the DNS tunnel','vless://%s@127.0.0.1:%d?encryption=none&security=none&type=tcp#%s'%(u['uuid'],DNSUP,cfgname(u,'dns','DNS V2Ray',s)))]
+def sdns_info(u):
+    """SlowDNS for an SSH user: SSH inside the DNS tunnel (HTTP Custom / HTTP Injector)."""
+    if not hassh(u) or not dns_on() or not dns_ns(): return None
+    return {'ns':dns_ns(),'pub':rd(DNSD+'/server.pub').strip(),'ip':IPS['v4'] or local_ip(),'port':P('SSH_PORT',22)}
 def dns_info(u=None):
     if u is not None and not hasdns(u): return None
     ns=dns_ns()
     return {'on':dns_on(),'ns':ns,'pub':rd(DNSD+'/server.pub').strip() if dns_on() else '','ip':IPS['v4'] or local_ip(),
-            'nsh':'ns.'+ns.split('.',1)[1] if ns.count('.')>=2 else ''}
+            'nsh':'ns.'+ns.split('.',1)[1] if ns.count('.')>=2 else '','cnt':os.path.exists(DNSCNT)}
 
 # ---------- CDN mode (Cloudflare) ----------
 CF_HTTPS=(443,2053,2083,2087,2096,8443); CF_HTTP=(80,8080,8880,2052,2082,2086,2095)
@@ -3005,14 +3091,22 @@ def ports_view():
 CHAPI=os.environ.get('REXUI_CHAPI','https://check-host.net')
 CHN={'de':'Germany','nl':'Netherlands','fr':'France','fi':'Finland','gb':'UK','uk':'UK','us':'USA','sg':'Singapore','jp':'Japan','in':'India','ae':'UAE','tr':'Turkey','ru':'Russia','ir':'Iran',
      'pl':'Poland','it':'Italy','es':'Spain','se':'Sweden','ch':'Switzerland','at':'Austria','cz':'Czechia','hk':'Hong Kong','br':'Brazil','il':'Israel','kz':'Kazakhstan','ua':'Ukraine','md':'Moldova','pt':'Portugal','lt':'Lithuania','bg':'Bulgaria','rs':'Serbia','ro':'Romania','hu':'Hungary','vn':'Vietnam','id':'Indonesia','kr':'South Korea','ca':'Canada','au':'Australia','za':'South Africa','sa':'Saudi Arabia'}
+CHL=threading.Lock()
 def ch_tcp(host,p,n=3):
     """Open host:p from n internet places (check-host.net). {'ok','n','ms','nodes':[[place,ok,ms_or_error]]} or {'err'}."""
     def get(u):
         rq=urllib.request.Request(u,headers={'Accept':'application/json','User-Agent':'ReXUI'})
         with urllib.request.urlopen(rq,timeout=15) as r: return json.loads(r.read())
     try:
-        q=get('%s/check-tcp?host=%s:%d&max_nodes=%d'%(CHAPI,quote(host),p,n)); rid=q['request_id']; NI=q.get('nodes') or {}; r={}
-        for i in range(8):
+        with CHL:                                            # one request at a time: check-host.net refuses many at once
+            for k in range(3):
+                try: q=get('%s/check-tcp?host=%s:%d&max_nodes=%d'%(CHAPI,quote(host),p,n)); break
+                except urllib.error.HTTPError as e:
+                    if e.code not in (429,503) or k==2: raise
+                    time.sleep(8*(k+1))
+            time.sleep(1.5)
+        rid=q['request_id']; NI=q.get('nodes') or {}; r={}
+        for i in range(10):
             time.sleep(2 if i else 4); r=get('%s/check-result/%s'%(CHAPI,rid)) or {}
             if r and all(v is not None for v in r.values()): break
         nodes=[]; ms=[]
@@ -3058,7 +3152,7 @@ def ib_health_one(x,listeners,fw,host,cert):
     else: st,why='ok',''
     o['st'],o['why'],o['ms']=st,why,out.get('ms')
     return o
-HLWHY={'xray':'Xray is not running on this port','firewall':'the server firewall (ufw) blocks the port','blocked':'not reachable from the internet (provider or network block)','cert':'the TLS certificate has expired'}
+HLWHY={'xray':'Xray is not running','firewall':'blocked by the server firewall (ufw)','blocked':'not reachable from the internet (provider or network block)','cert':'the TLS certificate has expired'}
 def ib_health(only=None):
     with HLK:
         if HLS['run']: return
@@ -3076,13 +3170,15 @@ def ib_health(only=None):
         T=[]
         for x in L:
             t=threading.Thread(target=w,args=(x,),daemon=True); t.start(); T.append(t)
-            while sum(1 for t_ in T if t_.is_alive())>=4: time.sleep(.3)
+            while sum(1 for t_ in T if t_.is_alive())>=2: time.sleep(.3)
         for t in T: t.join(120)
         s=sload(); msgs=[]
         for x in L:
             n=res.get(x['id'])
             if not n: continue
             old=HL.get(x['id'],{}); prev=old.get('st') if old.get('st')!='chk' else old.get('pst')
+            if n['st']=='unk' and prev=='ok' and old.get('ms') is not None and n['t']-old.get('t',0)<3600:
+                n=dict(old,st='ok',pst='ok',stale=1,cerr=(n.get('out') or {}).get('err') or n.get('why'))   # check-host busy: keep last good ms
             n['since']=old.get('since') if prev==n['st'] and old.get('since') else n['t']
             n['pst']=n['st']; HL[x['id']]=n
             if s.get('tgib',True) and prev in ('ok','down') and n['st']!=prev and n['st'] in ('ok','down'):
@@ -3257,16 +3353,16 @@ def h_ports():
 def h_xinbounds(s,cx,cl,tj,cw=()):
     """Extra Xray inbounds on unix sockets for traffic that HAProxy passes on (with the real client IP in a PROXY header)."""
     if not h_on(): return []
-    so={'acceptProxyProtocol':True}
+    so={'acceptProxyProtocol':True}; sw=dict(so,trustedXForwardedFor=['X-Forwarded-For'])   # WS / XHTTP may come through Cloudflare
     def lst(k): return HSOCK[k]+',0666'
     ibs=[{'tag':'h-xhttp','listen':lst('xhttp'),'port':0,'protocol':'vless','settings':{'clients':cx,'decryption':'none'},
-          'streamSettings':{'network':'xhttp','security':'none','xhttpSettings':{'path':s['path'],'mode':'auto'},'sockopt':so},'sniffing':{'enabled':True,'destOverride':['http','tls']}},
+          'streamSettings':{'network':'xhttp','security':'none','xhttpSettings':{'path':s['path'],'mode':'auto'},'sockopt':sw},'sniffing':{'enabled':True,'destOverride':['http','tls']}},
          {'tag':'h-vless','listen':lst('vless'),'port':0,'protocol':'vless','settings':{'clients':cl,'decryption':'none'},
           'streamSettings':{'network':'tcp','security':'none','sockopt':so},'sniffing':{'enabled':True,'destOverride':['http','tls']}},
          {'tag':'h-trojan','listen':lst('trojan'),'port':0,'protocol':'trojan','settings':{'clients':tj},
           'streamSettings':{'network':'tcp','security':'none','sockopt':so},'sniffing':{'enabled':True,'destOverride':['http','tls']}}]
     if cw: ibs.append({'tag':'h-ws','listen':lst('ws'),'port':0,'protocol':'vless','settings':{'clients':list(cw),'decryption':'none'},
-                      'streamSettings':{'network':'ws','security':'none','wsSettings':{'path':s['wspath']},'sockopt':so},'sniffing':{'enabled':True,'destOverride':['http','tls']}})
+                      'streamSettings':{'network':'ws','security':'none','wsSettings':{'path':s['wspath']},'sockopt':sw},'sniffing':{'enabled':True,'destOverride':['http','tls']}})
     # Reality stays on its own port (not behind HAProxy), so TLS configs can use any SNI on 443
     return ibs
 def h_pem():
@@ -4336,7 +4432,7 @@ def rdefault(d):
     s=sload(); s['rsni']=h; wjson(SETF,s,0o600); xray_apply(); return {'ok':1}
 
 # ---------- ReXUI new version check (GitHub, every 6 hours) ----------
-RXVER='2.0.2'; RXURL=os.environ.get('REXUI_UPURL','https://raw.githubusercontent.com/chaliraza777/ReXUI/main/install.sh'); RXUPF=T+'/rxup.json'; RXUP={'latest':'','t':0}
+RXVER='2.0.3'; RXURL=os.environ.get('REXUI_UPURL','https://raw.githubusercontent.com/chaliraza777/ReXUI/main/install.sh'); RXUPF=T+'/rxup.json'; RXUP={'latest':'','t':0}
 def vtup(v): return tuple(int(x) for x in re.findall(r'\d+',v)[:3])
 def rx_check():
     import urllib.request
@@ -4517,7 +4613,7 @@ class Hd(BaseHTTPRequestHandler):
             u=next((x for x in uload() if hmac.compare_digest(x['sub'],m[1])),None)
             if not u: return self.nf()
             if 'text/html' in self.headers.get('Accept','') and 'raw' not in self.path.split('?',1)[-1]:
-                d=detail(u['name']); d['links']=[{k:v for k,v in l.items() if k!='json'} for l in d['links']]; keep=('name','pw','exp','lim','used','up','down','st','sub','jsub','links','addr','whost','ports','alt','plaindomain','created','dev','hist','fdays','expts','reason','kind','ovpn','hy2','wg','dns','pays')
+                d=detail(u['name']); d['links']=[{k:v for k,v in l.items() if k!='json'} for l in d['links']]; keep=('name','pw','exp','lim','used','up','down','st','sub','jsub','links','addr','whost','ports','alt','plaindomain','created','dev','hist','fdays','expts','reason','kind','ovpn','hy2','wg','dns','sdns','pays')
                 data=json.dumps(dict({k:d[k] for k in keep},announce=sload()['announce'],**brand())).replace('<','\\u003c').replace('>','\\u003e').replace('&','\\u0026')
                 return self.out(200,body=rd(UHTML).replace('__DATA__',data).encode(),ct='text/html; charset=utf-8')
             body=base64.b64encode('\n'.join(l[1] for l in links(u)).encode())
@@ -5085,9 +5181,9 @@ a.btn{text-decoration:none;color:var(--t)}a.btn.pri{color:#fff}
 <label for="lp">Password</label><div class="fi"><span data-i="lock"></span><input id="lp" type="password" autocomplete="current-password"><button type="button" class="ib" id="lpe" aria-label="Show password"></button></div>
 <div id="lcw" hidden><label for="lc">6-digit code from your authenticator app</label><div class="fi"><span data-i="shield"></span><input id="lc" inputmode="numeric" autocomplete="one-time-code" maxlength="6"></div></div>
 <div id="capw" hidden><label for="lcap">Type the letters from the picture</label><div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><img id="capi" alt="Security check picture" width="200" height="64" style="border-radius:8px;max-width:100%"><button type="button" class="ib" id="capr" aria-label="Show a new picture"></button></div><div class="fi"><span data-i="shield"></span><input id="lcap" autocapitalize="characters" autocomplete="off" spellcheck="false" maxlength="8"></div></div>
-<div class="err" id="le" role="alert"></div><button class="btn pri lbtn">Log in</button><p class="lft">Protected panel · ReXUI v2.0.2</p></form></div>
-<div id="app" hidden><aside><div class="brand"><b class="logo blogo" aria-label="ReXUI"><span>Re</span><i>X</i><span>UI</span></b><button class="ib sxb" aria-label="Search" title="Search (/)" style="margin-left:auto"></button><button class="ib thb" id="th" aria-label="Switch theme"></button></div><nav id="nav"></nav><a class="pwr" href="https://github.com/chaliraza777/ReXUI" target="_blank" rel="noopener">Powered by <b>ReXUI</b> v2.0.2</a></aside>
-<main><div id="mt"><b class="logo blogo" aria-label="ReXUI"><span>Re</span><i>X</i><span>UI</span></b><button class="ib sxb" aria-label="Search"></button><button class="ib thb" aria-label="Switch theme"></button><button class="ib" id="lo2" aria-label="Log out"></button></div><div id="cbn"></div><div class="hdr"><span class="chip" id="xs"></span><span class="ver">ReXUI v2.0.2</span><small class="m" id="upd" style="margin-left:auto"></small></div><div id="pg"></div><a class="pwm" href="https://github.com/chaliraza777/ReXUI" target="_blank" rel="noopener">Powered by ReXUI v2.0.2</a></main><nav id="bn" aria-label="Main"></nav></div>
+<div class="err" id="le" role="alert"></div><button class="btn pri lbtn">Log in</button><p class="lft">Protected panel · ReXUI v2.0.3</p></form></div>
+<div id="app" hidden><aside><div class="brand"><b class="logo blogo" aria-label="ReXUI"><span>Re</span><i>X</i><span>UI</span></b><button class="ib sxb" aria-label="Search" title="Search (/)" style="margin-left:auto"></button><button class="ib thb" id="th" aria-label="Switch theme"></button></div><nav id="nav"></nav><a class="pwr" href="https://github.com/chaliraza777/ReXUI" target="_blank" rel="noopener">Powered by <b>ReXUI</b> v2.0.3</a></aside>
+<main><div id="mt"><b class="logo blogo" aria-label="ReXUI"><span>Re</span><i>X</i><span>UI</span></b><button class="ib sxb" aria-label="Search"></button><button class="ib thb" aria-label="Switch theme"></button><button class="ib" id="lo2" aria-label="Log out"></button></div><div id="cbn"></div><div class="hdr"><span class="chip" id="xs"></span><span class="ver">ReXUI v2.0.3</span><small class="m" id="upd" style="margin-left:auto"></small></div><div id="pg"></div><a class="pwm" href="https://github.com/chaliraza777/ReXUI" target="_blank" rel="noopener">Powered by ReXUI v2.0.3</a></main><nav id="bn" aria-label="Main"></nav></div>
 <div id="dt" hidden><div class="dts"><div class="dth"><b>User details</b><button class="btn sm" id="dx" aria-label="Close">Close</button></div><div id="dtb"></div></div></div>
 <div id="md" hidden><form class="card" id="mf"></form></div>
 <div id="sxo" hidden><div class="sxp" role="dialog" aria-label="Search"><div class="fi"><span data-i="search"></span><input id="sxi" placeholder="Search users, settings, tools..." autocomplete="off" spellcheck="false" aria-label="Search"><button type="button" class="btn sm" id="sxx">Esc</button></div><div id="sxr" role="listbox"></div></div></div>
@@ -5276,9 +5372,9 @@ const ck=u=>UV.sel?`<span class="sck${UV.sel.has(u.name)?' on':''}" aria-hidden=
 el.innerHTML=`<table class="ut"><thead><tr>${th('name','User')}${th('used','Bandwidth')}${th('exp','Expiry')}${th('','Devices')}${th('','On')}</tr></thead><tbody>${LP.map(u=>{const n=X(u.name),dl=dleft(u);return `<tr data-open="${n}" class="${UV.sel&&UV.sel.has(u.name)?'sel':''}" tabindex="0" aria-label="Open ${n}">
 <td><div class="tu">${ck(u)}<span class="uact"><button type="button" class="uab" data-uedit="${n}" title="Edit" aria-label="Edit ${n}">${I('pen',15)}</button>${HX(u.kind)?`<button type="button" class="uab" data-uqr="${n}" title="QR and configs" aria-label="QR and configs of ${n}">${I('qr',15)}</button>`:'<span class="uab0"></span>'}</span>${avd(u)}<div style="min-width:0"><b>${n}</b>${useen(u)}${tagT(u)}${u.note?`<small>${X(u.note)}</small>`:''}</div></div></td>
 <td>${lims(u.used,u.lim)}${u.lim?ubar(u.used,u.lim):''}${uspd(u)}</td><td class="${u.st=='ended'||(dl&&dnum(u)<=1&&u.exp!='never')?'exr':expiring(u)?'exw':''}">${u.exp=='never'&&!u.fdays?'<span class="m">No expiry</span>':X(u.fdays?'First use + '+u.fdays+'d':u.exp)+(dl&&!u.fdays?`<small style="display:block">${dl}</small>`:'')}</td>
-<td><span class="udev${uon(u)?' on':''}">${u.on} / ${u.dev||'∞'}</span></td><td><button type="button" class="sw${u.st=='disabled'?'':' on'}" data-utg="${n}" role="switch" aria-checked="${u.st!='disabled'}" aria-label="${n} ${u.st=='disabled'?'disabled':'enabled'}" title="${u.st=='disabled'?'Enable':'Disable'}"><i></i></button></td></tr>`}).join('')}</tbody></table>`;return}
+<td><span class="udev${uon(u)?' on':''}"${u.kind=='dns'&&!(D.dns||{}).cnt?' title="Through the DNS tunnel every phone looks the same, so only 1+ (online) can be shown. Run the installer again to count every device."':''}>${u.kind=='dns'&&u.on&&!(D.dns||{}).cnt?'1+':u.on} / ${u.dev||'∞'}</span></td><td><button type="button" class="sw${u.st=='disabled'?'':' on'}" data-utg="${n}" role="switch" aria-checked="${u.st!='disabled'}" aria-label="${n} ${u.st=='disabled'?'disabled':'enabled'}" title="${u.st=='disabled'?'Enable':'Disable'}"><i></i></button></td></tr>`}).join('')}</tbody></table>`;return}
 el.className='ul'+(UV.sel?' pick':'');el.innerHTML=LP.map(u=>{const n=X(u.name),on=UV.sel&&UV.sel.has(u.name);return `<button class="card uc${on?' sel':''}" data-open="${n}" aria-label="${UV.sel?(on?'Unselect ':'Select ')+n:'Open '+n}"${UV.sel?` aria-pressed="${!!on}"`:''}><div class="uh">${UV.sel?`<span class="sck${on?' on':''}" aria-hidden="true">${I('check',13)}</span>`:''}${avd(u)}<div style="min-width:0"><b>${n}</b>${tagT(u)}<small class="m" style="display:block">${lims(u.used,u.lim)}</small></div><span class="pill" style="color:${STC[u.st]}">${STN[u.st]}</span></div>
-${u.note?`<small class="m" style="display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${X(u.note)}</small>`:''}${ubar(u.used,u.lim)}<div class="um"><span${expiring(u)?' style="color:var(--y)"':''}>${I('cal',14)}${X(expTxt(u))}${dleft(u)&&!u.fdays?' · '+dleft(u):''}</span><span>${I('dev',14)}${u.on} / ${u.dev||'∞'} devices</span>${u.rday?`<span>${I('refresh',14)}Resets day ${u.rday}</span>`:''}<span style="margin-left:auto" class="bl">Details ›</span></div></button>`}).join('')}
+${u.note?`<small class="m" style="display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${X(u.note)}</small>`:''}${ubar(u.used,u.lim)}<div class="um"><span${expiring(u)?' style="color:var(--y)"':''}>${I('cal',14)}${X(expTxt(u))}${dleft(u)&&!u.fdays?' · '+dleft(u):''}</span><span>${I('dev',14)}${u.kind=='dns'&&u.on&&!(D.dns||{}).cnt?'1+':u.on} / ${u.dev||'∞'} devices</span>${u.rday?`<span>${I('refresh',14)}Resets day ${u.rday}</span>`:''}<span style="margin-left:auto" class="bl">Details ›</span></div></button>`}).join('')}
 const uaS=ua=>{ua=ua||'';const b=/Edg\//.test(ua)?'Edge':/OPR|Opera/.test(ua)?'Opera':/SamsungBrowser/.test(ua)?'Samsung Internet':/Firefox\//.test(ua)?'Firefox':/Chrome\//.test(ua)?'Chrome':/Safari\//.test(ua)?'Safari':/curl/i.test(ua)?'curl':ua?'Browser':'Unknown';
 const o=/Android/.test(ua)?'Android':/iPhone|iPad|iOS/.test(ua)?'iPhone / iPad':/Windows/.test(ua)?'Windows':/Mac OS X/.test(ua)?'Mac':/Linux/.test(ua)?'Linux':'';return o?b+' on '+o:b};
 const tago=t=>{const s=Date.now()/1000-t;return s<60?'just now':s<3600?Math.floor(s/60)+'m ago':s<86400?Math.floor(s/3600)+'h ago':Math.floor(s/86400)+'d ago'};
@@ -5316,13 +5412,13 @@ function onl(){const L=D.online;if(!GEOV||Date.now()-GEOT>20000)geoGet().then(()
 const UM={};(D.users||[]).forEach(u=>UM[u.name]=u);const tot={};let all=0,dn=0,upl=0;
 const R=L.map(x=>{const u=UM[x.name]||{},p=u.spd||[0,0],c=[];if(x.ssh)c.push(['SSH',x.ssh]);if(x.ips.length)c.push([x.kind=='dns'?'DNS':'V2Ray',x.ips.length]);if((x.ov||[]).length)c.push(['OpenVPN',x.ov.length]);if(x.hy)c.push(['Hysteria2',x.hy]);if(x.wg)c.push(['WireGuard',1]);
 c.forEach(([k,n])=>{tot[k]=(tot[k]||0)+n;all+=n});dn+=p[1];upl+=p[0];
-const ips=[...(x.sips||[]).filter(i=>i!='SSL'),...x.ips.map(i=>i.ip),...(x.ov||[]).map(o=>o.ip).filter(i=>i!='127.0.0.1'),...(x.wg?[x.wg]:[])],cn=Math.max(x.ssh,x.ips.length,(x.ov||[]).length,x.hy||0,x.wg?1:0);
+const ips=[...(x.sips||[]).filter(i=>i!='SSL'),...x.ips.map(i=>i.ip).filter(i=>!i.startsWith('127.')),...(x.ov||[]).map(o=>o.ip).filter(i=>i!='127.0.0.1'),...(x.wg?[x.wg]:[])],cn=Math.max(x.ssh,x.ips.length,(x.ov||[]).length,x.hy||0,x.wg?1:0);
 return {x,u,p,c,ips,cn,s:p[0]+p[1],ban:x.ips.some(i=>i.ban),over:x.dev&&cn>x.dev,far:GEOV&&(GEOV.users.find(g=>g.name==x.name)||{}).share}});
 const mx=Math.max(1,...R.map(r=>r.s));
 $('#pg').innerHTML=geoMap()+`<div class="card mb"><div class="ct"><div class="lab">${I('wifi',15)}Online users</div><span class="m">${L.length} users · ${all} connections</span></div>
 ${all?`<div class="onsum"><span><b class="onsd">↓ ${fsp(dn)}</b> <b class="onsu">↑ ${fsp(upl)}</b></span>${Object.entries(tot).map(([k,n])=>`<span>${k} <b>${n}</b></span>`).join('')}</div>`:''}
 <details class="onnote"><summary>How online works</summary><p class="note">SSH shows open sessions (and anyone whose SSH data moved in the last 35 seconds). V2Ray and DNS users show while they use data (offline about 30 seconds after they stop). OpenVPN, UDP (Hysteria2) and WireGuard show connected devices. Kick disconnects the user and blocks their current Xray IPs for 1 minute. An IP shared with another user (common on mobile data) is never blocked.</p></details></div>
-${L.length?`<div class="ongr">${R.sort((a,b)=>b.s-a.s).map(r=>{const x=r.x,n=X(x.name),idle=!r.s,g=r.ips.length?gloc(r.ips[0]):null,loc=r.ips.length?(glab(g)||'locating…')+(r.ips.length>1?' +'+(r.ips.length-1):''):(x.sips||[]).includes('SSL')?'via SSL (IP hidden)':x.hy?'UDP':'—';
+${L.length?`<div class="ongr">${R.sort((a,b)=>b.s-a.s).map(r=>{const x=r.x,n=X(x.name),idle=!r.s,g=r.ips.length?gloc(r.ips[0]):null,loc=r.ips.length?(glab(g)||'locating…')+(r.ips.length>1?' +'+(r.ips.length-1):''):(x.sips||[]).includes('SSL')?'via SSL / SlowDNS (IP hidden)':x.kind=='dns'&&x.ips.length?'via DNS tunnel (IP hidden)':x.hy?'UDP':'—';
 return `<div class="onc${idle?' idle':''}" data-open="${n}"><div class="onh"><div class="av" style="background:hsl(${hue(x.name)} 55% 52%)">${n[0].toUpperCase()}</div><div style="min-width:0"><b>${n}</b><span class="onk">${KN[x.kind]||x.kind}${r.over?' · <span class="bad">over limit</span>':''}${r.far?' · <span class="bad">⚠️ far apart</span>':''}${r.ban?' · <span class="bad">blocked</span>':''}</span></div><button class="onx" data-kick="${n}" title="Disconnect">Kick</button></div>
 <div class="ons"><span class="d">↓ ${fsp(r.p[1])}</span><span class="u">↑ ${fsp(r.p[0])}</span>${idle?'<span class="i">idle</span>':''}</div><div class="onb"><i style="width:${Math.max(2,r.s/mx*100)}%"></i></div>
 <div class="onch">${r.c.map(([k,v])=>`<span>${k} ${v}</span>`).join('')}</div>
@@ -5367,6 +5463,11 @@ return `<div class="card"><div class="ct"><div class="lab">Daily usage (30 days)
 <div class="uax"><span>${h[0][0].slice(5)}</span><span><b style="color:var(--a)">■</b> Upload <b style="color:var(--l2)">■</b> Download</span><span>Today</span></div></div>`}
 const OVP=()=>(D.h443&&D.h443.on?'443 / ':'')+(D.ports&&(D.ports.OVPN1_PORT||D.ports.OVPN2_PORT)?[D.ports.OVPN1_PORT||1194,D.ports.OVPN2_PORT||110].join(' / '):'1194 / 110');
 const DNSH=()=>`<div class="banner w" role="note">${I('net',17)}<div><b>DNS + V2Ray · Real domain needed.</b> DuckDNS does not work here. ${D.dns&&D.dns.ns?'Tunnel domain: <b>'+X(D.dns.ns)+'</b>.':'Set your tunnel domain in Settings → DNS first.'} It is slow (good for chat and browsing) and works where only DNS is open.</div></div>`;
+function sdnsCard(u,cbox){const o=u.sdns;
+const all=`SlowDNS (SSH over DNS)\nNameserver: ${o.ns}\nPublic key: ${o.pub}\nDNS resolver: 8.8.8.8\nSSH: ${o.ip}:${o.port}\nUsername: ${u.name}\nPassword: ${u.pw||'-'}\nHTTP Custom / HTTP Injector: SlowDNS (DNSTT)`;
+return `<div class="card"><div class="ct"><div class="lab">${I('net',15)}SlowDNS · SSH over DNS</div><button class="btn sm" data-cp="${cp(all)}">Copy all</button></div>
+<p class="note">For networks where only DNS works. In <b>HTTP Custom</b> or <b>HTTP Injector</b> pick <b>SlowDNS</b> (DNSTT), enter the nameserver and public key, DNS resolver <b>8.8.8.8</b> (or the SIM's DNS), then this SSH account. Slower than normal SSH.</p>
+<div class="kv"><span>Nameserver (NS)</span><b>${X(o.ns)}</b></div><div class="kv"><span>DNS resolver</span><b>8.8.8.8</b></div><div class="kv"><span>SSH</span><b>${X(o.ip)}:${o.port}</b></div>${cbox('Public key',o.pub)}</div>`}
 function dnsCard(u,cbox){const o=u.dns;if(!o.on)return `<div class="card"><div class="lab">${I('net',15)}DNS tunnel</div><p class="note bad">The DNS tunnel is not installed on this server yet. Run the installer again to add it.</p></div>`;
 const all=`DNS tunnel (DNSTT)\nNameserver: ${o.ns||'-'}\nPublic key: ${o.pub}\nDNS resolver: 8.8.8.8 (faster with DoH: https://dns.google/dns-query)\nHTTP Custom: SlowDNS, Type Auto\nV2Ray: ${(u.links[0]||{}).url||''}`;
 return `${o.ns?'':DNSH()}<div class="card"><div class="ct"><div class="lab">${I('net',15)}DNS tunnel + V2Ray</div><button class="btn sm" data-cp="${cp(all)}">Copy all</button></div>
@@ -5396,7 +5497,7 @@ const ago=t=>{const s=Math.max(0,Date.now()/1000-t|0);return s<60?s+'s':s<3600?(
 async function ovdl(url,fn){try{const r=await fetch(url,{credentials:'same-origin'});if(!r.ok)throw new Error(r.status==401?'Please log in again':(await r.text()).slice(0,200)||'Download failed');
 const b=await r.blob(),a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=fn;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1500);toast('File downloaded')}catch(x){toast(x.message,1)}}
 function onlineCard(u){const any=u.ssh||u.ips.length||(u.ovpn&&u.ovpn.sess.length)||(u.hy2&&u.hy2.online)||(u.wg&&u.wg.online);return `<div class="card"><div class="ct"><div class="lab">${I('wifi',15)}Connected now</div>${any?`<button class="btn sm dng" data-ua="kick">${I('kick',14)}Kick</button>`:''}</div>
-${any?`${HS(u.kind)?`<div class="kv"><span>SSH sessions</span><b>${u.ssh}</b></div>`:''}${(u.sips||[]).length?`<div class="kv"><span>SSH from</span><b>${u.sips.map(ip=>X(ip)).join(', ')}</b></div>`:''}${u.ovpn?`<div class="kv"><span>OpenVPN sessions</span><b>${u.ovpn.sess.length}</b></div>`:''}${u.hy2?`<div class="kv"><span>Hysteria2 devices</span><b>${u.hy2.online}</b></div>`:''}${u.wg&&u.wg.online?`<div class="kv"><span>WireGuard from</span><b>${X(u.wg.from||'?')}</b></div>`:''}${u.dns&&u.ips.length?`<div class="kv"><span>DNS tunnel</span><b>Connected</b></div>`:''}${u.ips.map(x=>`<div class="kv"><span>Xray ${X(x.ip)}<small class="gl">${glab(gloc(x.ip))}</small></span><b>${x.ban?'<span class="bad">Blocked '+x.ban+'s</span>':'Active '+x.ago+'s ago'+(x.shared?' · shared IP':'')}</b></div>`).join('')}`:'<p class="note">Not connected right now.</p>'}</div>`}
+${any?`${HS(u.kind)?`<div class="kv"><span>SSH sessions</span><b>${u.ssh}</b></div>`:''}${(u.sips||[]).length?`<div class="kv"><span>SSH from</span><b>${u.sips.map(ip=>X(ip)).join(', ')}</b></div>`:''}${u.ovpn?`<div class="kv"><span>OpenVPN sessions</span><b>${u.ovpn.sess.length}</b></div>`:''}${u.hy2?`<div class="kv"><span>Hysteria2 devices</span><b>${u.hy2.online}</b></div>`:''}${u.wg&&u.wg.online?`<div class="kv"><span>WireGuard from</span><b>${X(u.wg.from||'?')}</b></div>`:''}${u.dns&&u.ips.length?`<div class="kv"><span>DNS tunnel</span><b>Connected</b></div>`:''}${u.ips.map((x,k)=>`<div class="kv"><span>${x.ip.startsWith('127.')?'DNS device '+(k+1):'Xray '+X(x.ip)}<small class="gl">${glab(gloc(x.ip))}</small></span><b>${x.ban?'<span class="bad">Blocked '+x.ban+'s</span>':'Active '+x.ago+'s ago'+(x.shared?' · shared IP':'')}</b></div>`).join('')}`:'<p class="note">Not connected right now.</p>'}</div>`}
 function drawU(){const u=DT,p=u.ports,n=X(u.name),hx=HX(u.kind),hs=HS(u.kind);CP=[];
 const row=(k,v)=>`<div class="kv"><span>${k}</span><b>${X(v)}</b></div>`;
 const cbox=(label,v,qr,js)=>{const i=cp(v),jt=js?JSON.stringify(js,null,2):'',j=js?cp(jt):0;return `<div class="cb"><div class="cbh"><small>${X(label)}</small><span style="display:flex;gap:6px">${qr===false?'':`<button class="btn sm" data-qr="${i}" data-ql="${X(label)}">QR</button>`}<button class="btn sm" data-cp="${i}">Copy</button>${js?`<button class="btn sm" data-jsn aria-expanded="false">JSON</button>`:''}</span></div><div class="code" role="button" tabindex="0" data-cp="${i}" aria-label="Copy ${X(label)}">${X(v)}</div>${js?`<div class="jsw" hidden><div class="jsh"><small>JSON config (v2rayNG → Custom config)</small><button class="btn sm pri" data-cp="${j}">Copy JSON</button></div><pre class="jsb">${X(jt)}</pre></div>`:''}</div>`};
@@ -5417,6 +5518,7 @@ ${hs?`<div class="card"><div class="ct"><div class="lab">SSH account</div><butto
 ${TL([['Host',u.addr],['Username',u.name],['Password',u.pw||'Unknown'],['SSH',p.SSH_PORT],['SSH SSL / TLS',AP(u,'SSL_PORT')],['SSH WS',AP(u,'WS_PORT')],['SSH WS TLS',AP(u,'WSTLS_PORT')],['UDPGW','127.0.0.1:'+p.UDPGW_PORT]])}</div>
 `:''}
 
+${u.sdns?sdnsCard(u,cbox):''}
 ${hs?`<div class="card"><div class="lab">SSH WebSocket payloads</div><p class="note">Host ${X(u.whost)}. Use port ${AP(u,'WS_PORT')} for SSH WS, or ${AP(u,'WSTLS_PORT')} with TLS on for SSH WS TLS. Try them one by one.</p><div class="cg2">${payloads(u.whost,p).map((x,i)=>cbox('Payload '+(i+1),x,false)).join('')}</div></div>`:''}
 ${hs&&u.pays&&u.pays.length?`<div class="card"><div class="lab">Custom payloads</div><p class="note">Made in Settings → Payloads. The user sees these on their page too.</p><div class="cg2">${u.pays.map(x=>'<div>'+cbox(x.name+' · '+(PAYM[x.mode]||x.mode)+' · port '+payPort(x.mode),x.text,false)+(x.note?`<p class="note" style="margin-top:4px">${X(x.note)}</p>`:'')+'</div>').join('')}</div></div>`:''}
 ${u.ovpn?ovCard(u):''}${u.hy2?hyCard(u,cbox):''}${u.wg?wgCard(u,cbox):''}${u.dns?dnsCard(u,cbox):''}`}
@@ -5444,7 +5546,7 @@ $('#cxf').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)r
 try{const r=await api('api/csv-import',{csv:t});toast('Added '+r.added+' user(s)');$('#me').innerHTML=r.errors.length?'Skipped:<br>'+r.errors.map(X).join('<br>'):'';load()}catch(x){$('#me').textContent=x.message}}}
 let SH=null;
 function shareText(u){const p=u.ports,h=`${BR.brand||'ReXUI'} account\nUsername: ${u.name}\n`+(HS(u.kind)?`Password: ${u.pw||'-'}\n`:'')+`Expires: ${u.fdays?'starts on first connection ('+u.fdays+' days)':u.exp=='never'?'No expiry':u.exp}\nData: ${u.lim?u.lim+' GB':'Unlimited'}\nDevices: ${u.dev||'Unlimited'}\n`;
-return h+(!SUBK(u.kind)?`\nYour account page${u.kind=='ovpn'?' (download your .ovpn file here)':u.kind=='wg'?' (WireGuard QR and .conf file here)':''}:\n${u.sub}\n`:`\nSubscription link (v2rayNG / NekoBox / Hiddify):\n${u.sub}\n`)+(u.kind=='dns'&&u.dns?`\nDNS tunnel + V2Ray\nNameserver: ${u.dns.ns}\nPublic key: ${u.dns.pub}\nResolver: 1.1.1.1 / 8.8.8.8`:'')+(u.kind=='hy2'&&u.hy2?`\nHysteria2 (UDP)\nServer: ${u.addr}\nUDP port: ${u.hy2.port}${u.hy2.hop?'\nPort hopping: '+u.hy2.hop:''}\nPassword: ${u.pw}`:'')+(u.kind=='wg'&&u.wg?`\nWireGuard\nServer: ${u.addr}\nUDP port: ${u.wg.port}\nOpen your account page to scan the QR or download the .conf file.`:'')+(u.kind=='ovpn'&&u.ovpn?`\nOpenVPN\nServer: ${u.addr}\nTCP ports: ${u.ovpn.ports.join(', ')}\nHTTP proxy: ${u.addr}:${u.ovpn.proxy}`:'')+(!HS(u.kind)?'':`\nSSH\nHost: ${u.addr}\nSSH: ${p.SSH_PORT}  SSL: ${AP(u,'SSL_PORT')}\nWS: ${AP(u,'WS_PORT')}  WS TLS: ${AP(u,'WSTLS_PORT')}\nUDPGW: 127.0.0.1:${p.UDPGW_PORT}`)}
+return h+(!SUBK(u.kind)?`\nYour account page${u.kind=='ovpn'?' (download your .ovpn file here)':u.kind=='wg'?' (WireGuard QR and .conf file here)':''}:\n${u.sub}\n`:`\nSubscription link (v2rayNG / NekoBox / Hiddify):\n${u.sub}\n`)+(u.kind=='dns'&&u.dns?`\nDNS tunnel + V2Ray\nNameserver: ${u.dns.ns}\nPublic key: ${u.dns.pub}\nResolver: 1.1.1.1 / 8.8.8.8`:'')+(u.kind=='hy2'&&u.hy2?`\nHysteria2 (UDP)\nServer: ${u.addr}\nUDP port: ${u.hy2.port}${u.hy2.hop?'\nPort hopping: '+u.hy2.hop:''}\nPassword: ${u.pw}`:'')+(u.kind=='wg'&&u.wg?`\nWireGuard\nServer: ${u.addr}\nUDP port: ${u.wg.port}\nOpen your account page to scan the QR or download the .conf file.`:'')+(u.kind=='ovpn'&&u.ovpn?`\nOpenVPN\nServer: ${u.addr}\nTCP ports: ${u.ovpn.ports.join(', ')}\nHTTP proxy: ${u.addr}:${u.ovpn.proxy}`:'')+(!HS(u.kind)?'':`\nSSH\nHost: ${u.addr}\nSSH: ${p.SSH_PORT}  SSL: ${AP(u,'SSL_PORT')}\nWS: ${AP(u,'WS_PORT')}  WS TLS: ${AP(u,'WSTLS_PORT')}\nUDPGW: 127.0.0.1:${p.UDPGW_PORT}`)+(u.sdns?`\n\nSlowDNS (SSH over DNS)\nNameserver: ${u.sdns.ns}\nPublic key: ${u.sdns.pub}\nResolver: 8.8.8.8`:'')}
 function shareCard(u){const W=1080,P=64,cv=document.createElement('canvas');cv.width=W;cv.height=3000;const g=cv.getContext('2d'),ac=(AC[BR.accent]||AC.teal)[1],F='system-ui,-apple-system,"Segoe UI",Roboto,sans-serif',p=u.ports;
 const rr=(x,y,w,h,r,f)=>{g.beginPath();g.moveTo(x+r,y);g.arcTo(x+w,y,x+w,y+h,r);g.arcTo(x+w,y+h,x,y+h,r);g.arcTo(x,y+h,x,y,r);g.arcTo(x,y,x+w,y,r);g.closePath();g.fillStyle=f;g.fill()};
 const fit=(t,max,size,w)=>{let z=size;g.font=`${w} ${z}px ${F}`;while(g.measureText(t).width>max&&z>20){z-=2;g.font=`${w} ${z}px ${F}`}if(g.measureText(t).width>max){while(t.length>3&&g.measureText(t+'…').width>max)t=t.slice(0,-1);t+='…'}return t};
@@ -5458,6 +5560,7 @@ const M=RXQR.make(u.sub),n=M.length,qs=600,m=Math.floor(qs/(n+8)),qw=m*(n+8),qx=
 for(let r=0;r<n;r++)for(let c=0;c<n;c++)if(M[r][c])g.fillRect(qx+(c+4)*m,y+36+(r+4)*m,m,m);
 g.fillStyle='#e8ecf3';g.font=`700 32px ${F}`;g.textAlign='center';g.fillText(!SUBK(u.kind)?'Scan to open your account page':'Scan the subscription QR',W/2,y+qw+86);g.fillStyle='#8b94a5';g.font=`500 26px ${F}`;g.fillText(u.kind=='dns'?'Usage, expiry and DNS tunnel details':u.kind=='wg'?'Usage, expiry and your WireGuard QR':u.kind=='ovpn'?'Usage, expiry and your .ovpn file':u.kind=='ssh'?'Usage, expiry, SSH details and payloads':'v2rayNG · NekoBox · Hiddify → Add subscription',W/2,y+qw+124);g.textAlign='left';y+=qw+150+28;
 if(u.kind=='dns'&&u.dns)sec('DNS tunnel',[['Nameserver',u.dns.ns||'-'],['Resolver','1.1.1.1 / 8.8.8.8']]);
+if(u.sdns)sec('SlowDNS (SSH over DNS)',[['Nameserver',u.sdns.ns],['Resolver','8.8.8.8']]);
 if(u.kind=='hy2'&&u.hy2)sec('Hysteria2 (UDP)',[['Server',u.addr],['UDP port',u.hy2.port],...(u.hy2.hop?[['Port hopping',u.hy2.hop]]:[]),['Password',u.pw]]);
 if(u.kind=='wg'&&u.wg)sec('WireGuard',[['Server',u.addr],['UDP port',u.wg.port]]);
 if(u.kind=='ovpn'&&u.ovpn)sec('OpenVPN',[['Server',u.addr],['TCP ports',u.ovpn.ports.join(', ')],['HTTP proxy',u.ovpn.proxy]]);
@@ -5528,8 +5631,8 @@ if(a=='tog'&&x.on&&x.users&&!confirm('Turn off "'+x.name+'"? '+x.users+' user(s)
 api('api/inbound/'+({tog:'toggle',up:'move',down:'move'}[a]||a),{id:x.id,name:x.name,dir:a}).then(()=>{toast(a=='del'?'Inbound deleted':a=='tog'?(x.on?'Turned off':'Turned on'):'Saved');IBH='';load()}).catch(x=>toast(x.message,1))});
 const HWHY={xray:'Xray stopped',firewall:'firewall',blocked:'blocked',cert:'cert expired'};
 function hchip(x){if(!x.on)return '<span class="hs na"><i></i>Off</span>';const h=x.hl;if(!h)return `<span class="hs na" data-hl="${x.id}" role="button" tabindex="0"><i></i>Not checked</span>`;
-if(h.st=='chk')return '<span class="hs ck"><i></i>Checking…</span>';if(h.st=='ok')return `<span class="hs ok" data-hl="${x.id}" role="button" tabindex="0" title="Reachable from the internet"><i></i>OK${h.ms!=null?` <small>· ${h.ms} ms</small>`:''}</span>`;
-if(h.st=='down')return `<span class="hs dn" data-hl="${x.id}" role="button" tabindex="0" title="Tap to see why"><i></i>Down <small>· ${HWHY[h.why]||h.why}</small></span>`;return `<span class="hs na" data-hl="${x.id}" role="button" tabindex="0" title="The online checker could not be reached"><i></i>Not checked</span>`}
+if(h.st=='chk')return '<span class="hs ck"><i></i>Checking…</span>';if(h.st=='ok')return `<span class="hs ok" data-hl="${x.id}" role="button" tabindex="0" title="${h.stale?X('Last good result · checker busy now: '+(h.cerr||'')):'Reachable from the internet'}"><i></i>OK${h.ms!=null?` <small>· ${h.ms} ms</small>`:''}</span>`;
+if(h.st=='down')return `<span class="hs dn" data-hl="${x.id}" role="button" tabindex="0" title="Tap to see why"><i></i>Down <small>· ${HWHY[h.why]||h.why}</small></span>`;return `<span class="hs na" data-hl="${x.id}" role="button" tabindex="0" title="${X((h.out&&h.out.err)||'The online checker could not be reached')}"><i></i>Not checked</span>`}
 function hago(t){const s=Math.max(0,Math.floor(Date.now()/1000-t));return s<60?'just now':s<3600?Math.floor(s/60)+' min ago':Math.floor(s/3600)+' h ago'}
 function hbar(L){const on=L.filter(x=>x.on),ok=on.filter(x=>x.hl&&x.hl.st=='ok').length,dn=on.filter(x=>x.hl&&x.hl.st=='down').length,hs=D.hls||{},ck=hs.run||on.some(x=>x.hl&&x.hl.st=='chk');
 const nd=(on.find(x=>x.hl&&x.hl.out&&x.hl.out.nodes)||{hl:{out:{nodes:[]}}}).hl.out.nodes.map(n=>n[0]);
@@ -5752,7 +5855,7 @@ ${D.svc.filter(x=>x.unit=='rexui-hy2').map(x=>kv(x.name+' · '+x.port,x.st=='RUN
 <div class="card" id="wgsc"><div class="lab">${I('wg',15)}WireGuard</div>${d.wg?`<p class="note" style="margin-top:8px">WireGuard runs on UDP ${X(d.ports.WG_PORT||51820)}. Each WireGuard user has their own keys and address (10.66.x.x). Users scan the QR in the WireGuard app or import the .conf file.</p>
 ${D.svc.filter(x=>x.unit=='rexui-wg').map(x=>kv(x.name+' · '+x.port,x.st=='RUNNING'?'Running':x.st=='FAILED'?'Failed':'Idle')).join('')}${kv('WireGuard users',D.users.filter(u=>u.kind=='wg').length)}
 <p class="note">Allow UDP ${X(d.ports.WG_PORT||51820)} in your provider firewall. WireGuard needs the kernel module: most KVM servers have it, OpenVZ / LXC servers often do not.</p>`:`<p class="note bad" style="margin-top:8px">WireGuard is not installed on this server yet. Run the installer again (it keeps all users and settings) to add it.</p>`}</div>
-<form class="card" id="dnsf"><div class="lab">${I('net',15)}DNS tunnel + V2Ray · Real domain needed</div>${d.dns&&d.dns.on?`<p class="note" style="margin-top:8px">DuckDNS cannot do this. Buy a cheap domain (for example a .xyz) and add these records in its DNS panel:</p>
+<form class="card" id="dnsf"><div class="lab">${I('net',15)}DNS tunnel (SlowDNS for SSH + V2Ray) · Real domain needed</div>${d.dns&&d.dns.on?`<p class="note" style="margin-top:8px">DuckDNS cannot do this. Buy a cheap domain (for example a .xyz) and add these records in its DNS panel:</p>
 <div class="kv"><span>A record</span><b>${X(d.dns.nsh||'ns.yourdomain.com')} → ${X(d.dns.ip)}</b></div><div class="kv"><span>NS record</span><b>${X(d.dns.ns||'t.yourdomain.com')} → ${X(d.dns.nsh||'ns.yourdomain.com')}</b></div>
 <label for="dnsn">Tunnel domain (the NS record name)</label><input id="dnsn" value="${X(d.dns.ns)}" placeholder="t.yourdomain.com" autocapitalize="none" spellcheck="false">
 <div class="kv" style="margin-top:8px"><span>Public key</span><b style="word-break:break-all;white-space:normal;text-align:right">${X(d.dns.pub||'-')}</b></div>
@@ -6120,6 +6223,7 @@ ${U.kind=="v2ray"||U.kind=="both"||U.kind=="hy2"?`<div class="card"><div class="
 <div class="card"><div class="lab">Configs</div><p class="note">Or add one config at a time. Tap to copy, or show the QR.</p>${U.links.map(l=>cbox(l.name+(l.alt?' · port '+(l.url.match(/:(\d+)\?/)||[])[1]+' (or '+l.alt+')':''),l.url)+(l.name=='VLESS XHTTP (no TLS)'&&!U.plaindomain?'<p class="note bad">This one may not work in new apps without a domain.</p>':'')).join('')}</div>`:""}
 ${U.kind=="dns"&&U.dns?`<div class="card"><div class="lab">DNS tunnel + V2Ray</div><p class="note">Use a DNS tunnel app (DNSTT / SlowDNS with V2Ray). Enter the nameserver and public key, pick a DNS resolver, then add the V2Ray config. It is slow, but works where only DNS is open.</p>
 ${row('Nameserver (NS)',U.dns.ns||'Ask your provider')}${row('DNS resolver','8.8.8.8')}${row('Faster (DoH)','https://dns.google/dns-query')}${row('HTTP Custom','SlowDNS · Type Auto')}${cbox('Public key',U.dns.pub,false)}${U.links.map(l=>cbox(l.name,l.url)).join("")}</div>`:""}
+${U.sdns?`<div class="card"><div class="lab">SlowDNS · SSH over DNS</div><p class="note">For networks where only DNS works. In HTTP Custom or HTTP Injector pick SlowDNS (DNSTT), enter the nameserver and public key, DNS resolver 8.8.8.8, then your SSH username and password. Slower than normal SSH.</p>${row('Nameserver (NS)',U.sdns.ns)}${row('DNS resolver','8.8.8.8')}${row('SSH',U.sdns.ip+':'+U.sdns.port)}${cbox('Public key',U.sdns.pub,false)}</div>`:""}
 ${U.kind=="ovpn"&&U.ovpn?`<div class="card"><div class="lab">OpenVPN</div><p class="note">Download your .ovpn file and import it in OpenVPN Connect, HTTP Custom or HTTP Injector. With the HTTP proxy on, the app connects through port ${U.ovpn.proxy} and sends the Host you type here.</p>
 <form id="ovf" class="pwf"><label for="ovp">Port</label><select id="ovp">${U.ovpn.ports.map(x=>`<option value="${x}">TCP ${x}</option>`).join("")}</select>
 <label for="ovh">Host (bug host, optional)</label><input id="ovh" type="text" value="${X(U.ovpn.host)}" placeholder="example: m.facebook.com" autocapitalize="none" spellcheck="false">
@@ -6381,7 +6485,7 @@ hr(){ echo -e "${D}  ───────────────────�
 info(){
   . $CF; local U H
   U=$(url)
-  echo -e "${W}  ReXUI v2.0.2 · Current Settings${N}"; hr
+  echo -e "${W}  ReXUI v2.0.3 · Current Settings${N}"; hr
   kv "Panel user" "$(python3 $PY user) ${D}(hash only, option 4 sets a new one)${N}"
   kv "Panel port" "$PANEL_PORT"
   kv "Web path" "/$WEB_PATH/"
@@ -6691,7 +6795,7 @@ ms(){ echo -e "${B}├───────────────────�
 while true; do
   clear
   echo -e "${B}╔══════════════════════════════════════════════════╗${N}"
-  printf "${B}║${N}  ${W}%-30s${N}${D}%18s${N}${B}║${N}\n" "ReXUI Panel Management Script" "v2.0.2 "
+  printf "${B}║${N}  ${W}%-30s${N}${D}%18s${N}${B}║${N}\n" "ReXUI Panel Management Script" "v2.0.3 "
   echo -e "${B}╚══════════════════════════════════════════════════╝${N}"
   echo -e "${B}┌──────────────────────────────────────────────────┐${N}"
   mi 0 "Exit Script"; ms
@@ -6745,6 +6849,7 @@ if command -v wg >/dev/null; then
 fi
 [ -x /usr/local/bin/dnstt-server ] && { python3 /opt/tunnel-panel/panel.py dns-setup || true; }
 systemctl restart badudp ws-ssh stunnel4 tunnel-panel
+systemctl is-enabled --quiet rexui-dns 2>/dev/null && systemctl restart rexui-dns   # load the new run.sh (upstream) after an update
 if command -v ufw >/dev/null && ufw status | grep -q "Status: active"; then
   for p in $SSH_PORT $SSL_PORT $WS_PORT $WSTLS_PORT $PANEL_PORT $OVPN1_PORT $OVPN2_PORT $SQUID_PORT 80; do ufw allow $p/tcp >/dev/null; done
   ufw allow $HY_PORT/udp >/dev/null; ufw allow $WG_PORT/udp >/dev/null; ufw allow 53/udp >/dev/null; if [[ $HY_HOP =~ ^[0-9]+-[0-9]+$ ]]; then ufw allow ${HY_HOP/-/:}/udp >/dev/null; fi

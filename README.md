@@ -6,13 +6,19 @@
 
 SSH · SSL · WebSocket · UDPGW · V2Ray inbounds (VLESS / Trojan · TCP, XHTTP, WS, HTTPUpgrade · TLS, Reality, ECH · CDN) · OpenVPN (TCP + HTTP proxy) · Hysteria2 (UDP) · WireGuard · DNS tunnel + V2Ray · 443 mode (HAProxy)
 
-![version](https://img.shields.io/badge/version-2.0.2-1677ff) ![license](https://img.shields.io/badge/license-GPL--3.0-16a34a) ![os](https://img.shields.io/badge/Ubuntu%20%7C%20Debian-x86__64%20%7C%20arm64-6b7385)
+![version](https://img.shields.io/badge/version-2.0.3-1677ff) ![license](https://img.shields.io/badge/license-GPL--3.0-16a34a) ![os](https://img.shields.io/badge/Ubuntu%20%7C%20Debian-x86__64%20%7C%20arm64-6b7385)
 
 </div>
 
 ---
 
-## What's new in 2.0.2
+## What's new in 2.0.3
+
+- **SlowDNS for SSH users:** SSH inside the DNS tunnel, for networks where only DNS works. In HTTP Custom or HTTP Injector pick SlowDNS (DNSTT), enter the nameserver and public key from the user details. One domain and port 53 carry both SSH (SlowDNS) and V2Ray (DNS users)
+- **Debian 13:** the DNS tunnel now installs there too (it was built in /tmp, which is small on Debian 13)
+- **Device count fixes:** CDN (Cloudflare) users are counted by their real IP, DNS users show 1+ when online (the tunnel hides each phone)
+
+## What was new in 2.0.2
 
 - **Inbound status:** every inbound shows 🟢 OK with ping (ms) from the internet, or 🔴 Down with the reason (Xray stopped, firewall, blocked by the provider, certificate expired). Checked every 10 minutes from 3 countries, or press **Check now**. Tap a status for details and a fix button. Telegram alert when an inbound stops or works again
 - **Everything on 443:** in 443 mode VLESS and Trojan with WS, HTTPUpgrade, XHTTP and TCP+TLS all work on port 443 (and without TLS on 80), next to SSH and OpenVPN
@@ -111,6 +117,7 @@ After install, open **Inbounds** in the panel, make your V2Ray inbounds, then at
 - **UDP users:** Hysteria2 with port hopping, own password, speed limit per user
 - **WireGuard users:** own keys and address, QR code and .conf file, one device per config
 - **DNS users:** V2Ray inside a DNS tunnel (dnstt), for networks where only DNS is open. *Needs your own domain.*
+- **SlowDNS:** every SSH user can also connect through the DNS tunnel (HTTP Custom / HTTP Injector → SlowDNS), same domain and key
 - Every type has its own add button and trial (1 day / 2 GB)
 - Data limit, expiry, device limit (2 recommended), monthly reset, expiry from first use
 - Disable with a reason, clone, notes, bulk actions (add days, device limit, reset, disable, delete), CSV export / import
@@ -227,6 +234,10 @@ DuckDNS cannot do this. Use your own domain (a cheap `.xyz` works) with DNS on C
 Then set `t.yourdomain.com` in **Settings → DNS** and open **UDP 53**.  
 On Cloudflare keep the cloud **grey (DNS only)**.
 
+After that:
+- **DNS users** (V2Ray): add the V2Ray config from their details in a DNSTT app.
+- **SSH users** (SlowDNS): in **HTTP Custom** or **HTTP Injector** pick **SlowDNS** (DNSTT), enter the nameserver `t.yourdomain.com`, the public key (from the user details), DNS resolver `8.8.8.8`, then the SSH username and password.
+
 ---
 
 ## CDN setup (Cloudflare)
@@ -248,7 +259,7 @@ Keep the panel record and the DNS tunnel records **grey**.
 menu
 ```
 
-A boxed menu, with the state of the panel and Xray at the bottom:
+A boxed menu like 3X-UI, with the state of the panel and Xray at the bottom:
 
 | Group | Options |
 |---|---|

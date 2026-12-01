@@ -4,107 +4,70 @@
 
 **One panel for SSH, V2Ray, OpenVPN, UDP, WireGuard and DNS tunnels, with a one-file installer.<br>Everything on port 443 and 80.**
 
-SSH · SSL · WebSocket · UDPGW · V2Ray inbounds (VLESS / Trojan · TCP, XHTTP, WS, HTTPUpgrade · TLS, Reality, ECH · CDN) · OpenVPN (TCP + HTTP proxy) · Hysteria2 (UDP) · WireGuard · DNS tunnel + V2Ray · 443 mode (HAProxy)
+SSH · SSL · WebSocket · UDPGW · V2Ray inbounds (VLESS / Trojan · TCP, XHTTP, WS, HTTPUpgrade · TLS, Reality, ECH · CDN) · OpenVPN (TCP + HTTP proxy) · Hysteria2 (UDP) · WireGuard · DNS tunnels (SlowDNS, Slipstream, VayDNS) · 443 mode (HAProxy)
 
-![version](https://img.shields.io/badge/version-2.0.3-1677ff) ![license](https://img.shields.io/badge/license-GPL--3.0-16a34a) ![os](https://img.shields.io/badge/Ubuntu%20%7C%20Debian-x86__64%20%7C%20arm64-6b7385)
+![version](https://img.shields.io/badge/version-2.0.4-1677ff) ![license](https://img.shields.io/badge/license-GPL--3.0-16a34a) ![os](https://img.shields.io/badge/Ubuntu%20%7C%20Debian-x86__64%20%7C%20arm64-6b7385)
 
 </div>
 
 ---
 
-## What's new in 2.0.3
+## What's new in 2.0.4
+
+- **Two faster DNS tunnels for SSH users:** **Slipstream** (QUIC, the fastest) and **VayDNS** (KCP), next to SlowDNS. In our test on the same phone and network: Slipstream 2–3 Mbps, VayDNS 1–2 Mbps, SlowDNS about 0.7 Mbps (your speed depends on the network and the DNS resolver)
+- **All DNS tunnels share UDP 53:** each tunnel has its own domain (`t.`, `slip.`, `vay.`) and the server sends every DNS packet to the right one
+- **One tap import for SlipNet:** every SSH user gets an **Open in SlipNet** link for each tunnel (Slipstream, VayDNS and SlowDNS)
+- **Settings → DNS tunnels:** turn each tunnel on or off, set its domain, see the NS record to add, the public key and the status
+- **How to set up your server:** a new page (link above "Powered by ReXUI") that shows step by step which records to add in Cloudflare (vpn, cdn, ns, t, slip, vay), with your own IP and domain filled in
+- **DNS users (V2Ray) are counted per device**, and the device limit works for them too
+- Fixes: inbound status ping (ms) shows again, SlowDNS with a payload, SSL / WS TLS now also work on IPv6
+
+## What was new in 2.0.3
 
 - **SlowDNS for SSH users:** SSH inside the DNS tunnel, for networks where only DNS works. In HTTP Custom or HTTP Injector pick SlowDNS (DNSTT), enter the nameserver and public key from the user details. One domain and port 53 carry both SSH (SlowDNS) and V2Ray (DNS users)
 - **Debian 13:** the DNS tunnel now installs there too (it was built in /tmp, which is small on Debian 13)
 - **Device count fixes:** CDN (Cloudflare) users are counted by their real IP, DNS users show 1+ when online (the tunnel hides each phone)
 
-## What was new in 2.0.2
+## Server setup (step by step)
 
-- **Inbound status:** every inbound shows 🟢 OK with ping (ms) from the internet, or 🔴 Down with the reason (Xray stopped, firewall, blocked by the provider, certificate expired). Checked every 10 minutes from 3 countries, or press **Check now**. Tap a status for details and a fix button. Telegram alert when an inbound stops or works again
-- **Everything on 443:** in 443 mode VLESS and Trojan with WS, HTTPUpgrade, XHTTP and TCP+TLS all work on port 443 (and without TLS on 80), next to SSH and OpenVPN
-- **Paths set by the panel:** VLESS WS `/vws`, VLESS XHTTP `/vless`, VLESS HTTPUpgrade `/vhu`, Trojan WS `/tws`, Trojan HTTPUpgrade `/thu`, Trojan XHTTP `/txh`. Nothing to type, old inbounds keep their path
-- **UUID by hand:** paste the UUID from 3X-UI in Edit user, the old configs keep working
-- **New inbound defaults:** a free random port (↻ New for another), TLS 1.2 – 1.3, Pinned Peer Cert SHA-256 (Auto / Custom / Off)
-- **ECH details:** ECH config list, Get New ECH Cert and Clear
-- **SSH users online:** tunnel apps (HTTP Custom, HTTP Injector, NPV) now show online, with devices, live speed and the Online page
-- **New Online page:** world map on top, compact cards below (2 per row on phones) with live speed, connections per protocol, city and network, today's usage, devices and Kick
-- **Terminal menu like 3X-UI:** boxed groups, options 1–15 in order, Panel / Xray state at the bottom, View Current Settings with the access URL at the end
-- **Update notice:** the panel tells you (and Telegram) when a new ReXUI version is on GitHub
+**1. Get a VPS:** Ubuntu 22.04+ or Debian 12 / 13, x86_64 or arm64, KVM (WireGuard needs it), log in as `root`.
 
-<details>
-<summary><b>What was new in 2.0</b></summary>
-
-- Quick renew (+7 / +30 / +90 days, +10 / +50 / +100 GB), online map with sharing alerts, VLESS Encryption (X25519 / ML-KEM-768), Reality Watch, Clone inbound, Limit Fallback (Reality)
-- Users page: configs in a grid with scrollable boxes, QR opens the user details, safe upgrade of old data
-
-</details>
-
-<details>
-<summary><b>What was new in 1.9</b></summary>
-
-- **New Add Inbound, like 3X-UI:** 5 tabs (Basics, Stream, Security, Sniffing, Advanced), labels on the left, blue design, no Address box, Path editable
-- **More inbound types:** HTTPUpgrade, XHTTP modes (auto, packet-up, stream-up, stream-one), **Vision flow**, TCP **HTTP obfuscation**, WS heartbeat and headers, TCP Fast Open, fragment (TCP mask)
-- **TLS:** min / max version, Reject Unknown SNI, **ECH** (keys made by the panel), certificate **File Path / File Content** with the panel paths filled in (**Set Cert from Panel**), and ALPN always set to what the port supports
-- **Reality:** several SNIs and Short IDs, SpiderX, **Scan** (checks the target: TLS 1.3, ALPN, certificate, expiry, latency, and fills the SNI from the certificate) and **Find Targets** inside the form
-- **Sniffing per inbound** (off by default) and **External Proxy:** extra addresses (Cloudflare IPs, other domains), each one gets its own link
-- **1-click all protocols:** 7 inbounds on free ports in one tap, and **Remove 1-click** removes only those (your own inbounds stay)
-- **Port check:** after you make an inbound (or with the shield button) the panel checks that Xray listens, the server firewall, and that the port is open **from the internet** (3 countries)
-- **JSON subscription:** a second link with full configs for v2rayNG / v2rayN, with TLS fragment and noise (Settings → Xray). In user details every config has **Show JSON / Copy JSON**
-- **Users table:** ✏️ Edit and QR buttons on every row. Edit: name (not for SSH / OpenVPN), data, days left (0 = no expiry), devices, monthly reset, inbounds, plus Reset usage, Disable, Clone, Share and Delete. User details are cleaner, configs in 2 columns. QR: this month's usage and every config as a big QR with Copy, Show JSON and Copy JSON
-- Light theme is the default now (dark and black are one tap away)
-
-</details>
-
-<details>
-<summary><b>What was new in 1.8</b></summary>
-
-- **Live users table:** a green or red dot on every user, "Online" or "Seen 5m ago", live speed (↓ ↑) and today's usage
-- **TLS fingerprint and ALPN per inbound**, every TLS and Reality link carries `fp`
-- Sorts **Online first** and **Fastest now**, expiry turns yellow or red when it is close
-- **Update notice** in the panel and on Telegram, terminal menu with status, Speed test (Ookla), Logs and Firewall check
-
-</details>
-
-<details>
-<summary><b>What was new in 1.7, 1.6 and 1.5</b></summary>
-
-**1.7**
-
-- **Inbounds page (like 3X-UI):** make your own V2Ray configs. Pick **VLESS or Trojan**, the port, the transport (**TCP, XHTTP, WS, XHTTP CDN, WS CDN**) and the security (**None, TLS or Reality**). Address, Host, Path and SNI are set on the inbound
-- Fresh installs start with **no inbounds**, you make exactly the ones you want
-- Each V2Ray user gets only the inbounds you **attach** to them. A new inbound is never added to old users by itself
-- Inbounds can **share a port** when they fit together, and a used port is shown before you save
-- **WebSocket** for VLESS and Trojan, also through Cloudflare CDN. On 443 mode, WS TLS works on 443 and WS without TLS on 80
-- **Compact tables:** inbounds and users in thin rows with a small on/off switch. Tap a user to see details and edit
-- **Teal** is the new default colour (the others are still in Settings → Appearance)
-- The browser **Back button** now goes back inside the panel
-
-**Security**
-- Xray now runs as its own user (`rexui-xray`), other services cannot read its keys or config
-- Xray downloads (installer, menu and panel update) are checked against the official checksum. If the check fails, nothing is changed
-- **Restore** checks every user in the backup file and skips broken ones (it tells you how many)
-- A user is not created if its password could not be set
-- Old failed-login records are cleaned up every minute, so memory stays small
-
-- **1.6:** WireGuard users (own keys, QR, .conf), payload generator on SSH users, real IP for SSH users, CDN address kept on restore
-- **1.5:** 443 mode (HAProxy) with self test and rollback, real client IP behind HAProxy, CDN mode, payload builder, server check with Fix buttons, Ports page, Performance mode, Settings in 6 tabs, "No expiry" from Edit
-
-</details>
-
-## Install
-
-Run as **root** on a fresh Ubuntu 20.04+ or Debian 11+ VPS (KVM recommended):
-
+**2. Install ReXUI** (one command, about 3–5 minutes):
 ```bash
 bash <(curl -fsSL https://raw.githubusercontent.com/chaliraza777/ReXUI/main/install.sh)
 ```
+At the end it prints the **panel link, login and the ports to open**. Save them.
 
-At the end you get the **panel address** and the **login**. Save them.  
-Then type `menu` on the server for the terminal menu.
+**3. Open the ports** in your VPS provider's firewall: TCP `443 80 8880 2083 1194 110 3128` + the panel port, UDP `443 20000-30000 51820 53`, plus every inbound port you make later.
 
-Running the installer again **updates ReXUI** and keeps all users and settings.
+**4. Buy a domain** (Hostinger or any shop) and **give it to Cloudflare** (free): add the site in Cloudflare, then in Hostinger → Domain → **Nameservers** paste Cloudflare's two nameservers. Wait until Cloudflare says **Active**.
 
-After install, open **Inbounds** in the panel, make your V2Ray inbounds, then attach them to your V2Ray users.
+**5. Add the records** in Cloudflare → DNS:
+
+| Type | Name | Value | Cloud | For |
+|---|---|---|---|---|
+| A | `vpn` | server IP | ⚪ grey | panel, SSH, SSL, Reality, certificate |
+| A | `cdn` | server IP | 🟠 orange | V2Ray through the Cloudflare CDN |
+| A | `ns` | server IP | ⚪ **grey (must)** | the DNS tunnels' nameserver |
+| NS | `t` | `ns.yourdomain.com` | – | SlowDNS |
+| NS | `slip` | `ns.yourdomain.com` | – | Slipstream |
+| NS | `vay` | `ns.yourdomain.com` | – | VayDNS |
+
+**6. In the panel:**
+- **Settings → SSL certificate:** get a Let's Encrypt certificate for `vpn.yourdomain.com` (or `menu` → certificate)
+- **Settings → CDN:** `cdn.yourdomain.com` (Cloudflare → SSL/TLS → **Full**)
+- **Settings → DNS tunnels:** turn on SlowDNS / Slipstream / VayDNS with `t.`, `slip.`, `vay.yourdomain.com`
+- **Inbounds:** add your V2Ray inbounds, then add users in each users tab
+
+**7. Check:** **Settings → Server check** (or `menu` → 10) tests services, certificate, records (grey / orange) and the DNS tunnels, with Fix buttons. New records can take up to 1 hour.
+
+**More servers on one domain?** Give every server its own number: `vpn2`, `cdn2`, `ns2`, `t2`, `slip2`, `vay2` (and `t2 → ns2.yourdomain.com`). Server 3 gets `vpn3`, `ns3`, `t3` … and so on.
+
+> The panel has the same guide with your IP and domain filled in: **How to set up your server** (above "Powered by ReXUI").
+
+**Common mistakes:** `ns` set to orange (DNS tunnels stop) · `t3 → ns` instead of `ns3` (wrong server) · ports or UDP 53 closed in the provider firewall · Anti-DDoS rules that expect SSH on web ports (see below).
+
+**Update later:** `menu` → 1 (Update) → 1, or run the install command again. Users, inbounds, settings and links stay the same.
 
 ---
 
@@ -117,7 +80,7 @@ After install, open **Inbounds** in the panel, make your V2Ray inbounds, then at
 - **UDP users:** Hysteria2 with port hopping, own password, speed limit per user
 - **WireGuard users:** own keys and address, QR code and .conf file, one device per config
 - **DNS users:** V2Ray inside a DNS tunnel (dnstt), for networks where only DNS is open. *Needs your own domain.*
-- **SlowDNS:** every SSH user can also connect through the DNS tunnel (HTTP Custom / HTTP Injector → SlowDNS), same domain and key
+- **SSH over DNS:** every SSH user can also connect through **Slipstream**, **VayDNS** (SlipNet app, one tap import) or **SlowDNS** (HTTP Custom / HTTP Injector / SlipNet)
 - Every type has its own add button and trial (1 day / 2 GB)
 - Data limit, expiry, device limit (2 recommended), monthly reset, expiry from first use
 - Disable with a reason, clone, notes, bulk actions (add days, device limit, reset, disable, delete), CSV export / import
@@ -196,7 +159,7 @@ After install, open **Inbounds** in the panel, make your V2Ray inbounds, then at
 | HTTP proxy for OpenVPN (Squid) | | 3128 |
 | Hysteria2 (UDP) | | 443/udp + 20000-30000/udp (port hopping) |
 | WireGuard (UDP) | | 51820/udp |
-| DNS tunnel | | 53/udp |
+| DNS tunnels (SlowDNS, Slipstream, VayDNS) | | 53/udp |
 | UDPGW | | 7300 (local) |
 | Website | **80**, 443 | |
 | Panel | | random (shown after install) |
@@ -219,24 +182,30 @@ In 443 mode every inbound on port 443 / 80 gets its path from the panel: VLESS W
 | UDP (Hysteria2) | v2rayNG, NekoBox, Hiddify, NPV Tunnel |
 | WireGuard | [WireGuard](https://www.wireguard.com/install/) (Android, iPhone, PC), Hiddify, NekoBox |
 | DNS + V2Ray | HTTP Custom (SlowDNS, Type Auto), NPV Tunnel (DNSTT) |
+| SSH over DNS | [SlipNet](https://github.com/anonvector/SlipNet/releases) (Slipstream, VayDNS, SlowDNS), HTTP Custom and HTTP Injector (SlowDNS) |
 
 ---
 
 ## DNS tunnel setup
 
-DuckDNS cannot do this. Use your own domain (a cheap `.xyz` works) with DNS on Cloudflare (free) or any DNS host that has **NS** records:
+DuckDNS cannot do this. Use your own domain (a cheap `.xyz` works) with DNS on Cloudflare (free) or any DNS host that has **NS** records. The panel page **How to set up your server** shows the same steps with your IP and domain filled in.
 
-| Type | Name | Value |
-|---|---|---|
-| A | `ns` | your server IP |
-| NS | `t` | `ns.yourdomain.com` |
+| Type | Name | Value | For |
+|---|---|---|---|
+| A | `ns` | your server IP (**grey** cloud) | all DNS tunnels |
+| NS | `t` | `ns.yourdomain.com` | SlowDNS |
+| NS | `slip` | `ns.yourdomain.com` | Slipstream |
+| NS | `vay` | `ns.yourdomain.com` | VayDNS |
 
-Then set `t.yourdomain.com` in **Settings → DNS** and open **UDP 53**.  
-On Cloudflare keep the cloud **grey (DNS only)**.
+Add only the NS records for the tunnels you want. Then in **Settings → DNS tunnels** turn them on, type their domains (`t.yourdomain.com`, `slip.yourdomain.com`, `vay.yourdomain.com`) and open **UDP 53**.
+
+More servers on one domain? Use a number per server: `ns2`, `t2`, `slip2`, `vay2` → `ns2.yourdomain.com` for server 2, and so on.
 
 After that:
+- **SSH users:** in the user details tap **Open in SlipNet** (Slipstream is the fastest), or in **HTTP Custom / HTTP Injector** pick **SlowDNS** (DNSTT), enter the nameserver, the public key, DNS resolver `8.8.8.8`, then the SSH username and password.
 - **DNS users** (V2Ray): add the V2Ray config from their details in a DNSTT app.
-- **SSH users** (SlowDNS): in **HTTP Custom** or **HTTP Injector** pick **SlowDNS** (DNSTT), enter the nameserver `t.yourdomain.com`, the public key (from the user details), DNS resolver `8.8.8.8`, then the SSH username and password.
+
+Slipstream and VayDNS use the ready-made servers from [SlipGate](https://github.com/anonvector/slipgate) (checked by their SHA-256). Slipstream needs OpenSSL 3 (Ubuntu 22.04+ / Debian 12+).
 
 ---
 
@@ -259,7 +228,7 @@ Keep the panel record and the DNS tunnel records **grey**.
 menu
 ```
 
-A boxed menu like 3X-UI, with the state of the panel and Xray at the bottom:
+A boxed menu, with the state of the panel and Xray at the bottom:
 
 | Group | Options |
 |---|---|

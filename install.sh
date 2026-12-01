@@ -1,5 +1,5 @@
 #!/bin/bash
-# ReXUI v2.0.3 installer
+# ReXUI v2.0.4 installer
 # Self-hosted SSH + Xray panel: SSH, SSL, SSH WebSocket (+TLS), UDPGW, Xray (VLESS XHTTP TLS / TCP TLS / Reality / XHTTP, Trojan), OpenVPN (TCP + HTTP proxy), Hysteria2 (UDP), WireGuard, DNS tunnel (dnstt) + V2Ray,
 # web panel with users, subscriptions, data and device limits, Telegram alerts, backups, 2FA, and a terminal menu.
 # Run as root on Ubuntu or Debian:  bash install.sh   (running it again updates ReXUI and keeps users and settings)
@@ -8,7 +8,7 @@ set -e
 trap 'echo -e "\n\033[1;31mERROR: failed at line $LINENO\033[0m"' ERR
 [ "$EUID" -ne 0 ] && { echo "Please run as root"; exit 1; }
 SSH_PORT_DEF=22
-SSL_PORT=443; WS_PORT=8880; WSTLS_PORT=2083; UDPGW_PORT=7300; VWSTLS_PORT=8443; VTCP_PORT=2053; VWS_PORT=8080; REALITY_PORT=8444; TROJAN_PORT=2096; OVPN1_PORT=1194; OVPN2_PORT=110; SQUID_PORT=3128; HY_PORT=443; HY_HOP=20000-30000; WG_PORT=51820; HYV=2.13.0; DNSTTV=v1.20240513.0
+SSL_PORT=443; WS_PORT=8880; WSTLS_PORT=2083; UDPGW_PORT=7300; VWSTLS_PORT=8443; VTCP_PORT=2053; VWS_PORT=8080; REALITY_PORT=8444; TROJAN_PORT=2096; OVPN1_PORT=1194; OVPN2_PORT=110; SQUID_PORT=3128; HY_PORT=443; HY_HOP=20000-30000; WG_PORT=51820; HYV=2.13.0; DNSTTV=v1.20240513.0; SGV=v1.6.8   # SGV: SlipGate release with the Slipstream + VayDNS servers
 LIB=/usr/local/lib/tunnel
 step(){ echo -e "\n\033[1;36m[$1/11]\033[0m $2"; }
 busy(){ if ss -tlnp | grep ":$1 " | grep -qv -e stunnel -e python3 -e xray -e squid -e openvpn -e haproxy; then echo "Port $1 is already in use:"; ss -tlnp | grep ":$1 "; exit 1; fi; }
@@ -76,10 +76,10 @@ sslVersionMin = TLSv1.2
 socket = l:TCP_NODELAY=1
 socket = r:TCP_NODELAY=1
 [ssh-ssl]
-accept = $( [ -f /etc/tunnel/h443.on ] && [ "$SSL_PORT" = 443 ] && echo 127.0.0.1:10443 || echo $SSL_PORT )
+accept = $( [ -f /etc/tunnel/h443.on ] && [ "$SSL_PORT" = 443 ] && echo 127.0.0.1:10443 || echo $([ -f /proc/net/if_inet6 ] && echo :::)$SSL_PORT )
 connect = 127.0.0.1:$SSH_PORT
 [ssh-ws-tls]
-accept = $WSTLS_PORT
+accept = $([ -f /proc/net/if_inet6 ] && echo :::)$WSTLS_PORT
 connect = 127.0.0.1:$WS_PORT
 S
 [ -f /etc/default/stunnel4 ] && sed -i 's/ENABLED=0/ENABLED=1/' /etc/default/stunnel4
@@ -416,6 +416,22 @@ DPATCH
   else echo "WARNING: Go could not be downloaded or checked, the DNS tunnel was not installed"; fi
   rm -rf $GT
 fi
+echo "Fast DNS tunnels: Slipstream + VayDNS (ready-made, from SlipGate $SGV)"
+case $(uname -m) in x86_64) FA=amd64;; aarch64|arm64) FA=arm64;; *) FA=;; esac
+fdl(){ # name sha256-amd64 sha256-arm64: download, check the fingerprint, then swap in
+  local n=$1 h=$2; [ "$FA" = arm64 ] && h=$3
+  if [ -z "$FA" ]; then echo "WARNING: $n has no build for this CPU ($(uname -m))"; return 0; fi
+  if [ -x /usr/local/bin/$n ] && [ "$(sha256sum /usr/local/bin/$n | awk '{print $1}')" = "$h" ]; then echo "$n is installed"; return 0; fi
+  if curl -fsSL --max-time 300 -o /usr/local/bin/$n.new "https://github.com/anonvector/slipgate/releases/download/$SGV/$n-linux-$FA" \
+     && [ "$(sha256sum /usr/local/bin/$n.new | awk '{print $1}')" = "$h" ]; then
+    chmod 755 /usr/local/bin/$n.new && mv -f /usr/local/bin/$n.new /usr/local/bin/$n && echo "$n installed"
+  else rm -f /usr/local/bin/$n.new
+    if [ -x /usr/local/bin/$n ]; then echo "WARNING: $n could not be downloaded, the old one is kept"; else echo "WARNING: $n could not be downloaded (or its fingerprint was wrong), it was not installed"; fi
+  fi
+}
+fdl slipstream-server d0254a986e7841cc1555fec459db6df562dd24c1186af6656c20a4a90d9e11ef 2f9effd90f8bd73e07ac100ad0362573d91476731fe8223909da454272e15bb3
+fdl vaydns-server 9a6efbd0764ea1f9da199b1b16eb6f536c2a53700d4d5255bd8ea20203737b7e ed96fc18d71bb14933d4847770d4e4bf1fe6c9d7eefcfff72aa8875040bbb7db
+[ -x /usr/local/bin/slipstream-server ] && ! /usr/local/bin/slipstream-server --help >/dev/null 2>&1 && echo "WARNING: slipstream-server cannot run on this system (missing library?): $(/usr/local/bin/slipstream-server --help 2>&1 | head -1)" || true
 
 step 9 "Web panel"
 mkdir -p /opt/tunnel-panel
@@ -504,7 +520,7 @@ def sload():
     s={'addr':'','sni':'','host':'','path':'/vless','wspath':'/vws','rsni':'www.microsoft.com','rpriv':'','rpub':'','rsid':'',
        'btorrent':True,'bads':False,'warp':'off','wsites':'geosite:google,geosite:openai,geosite:netflix',
        'b25':True,'autodel':0,'tgtoken':'','tgchat':'','brand':'','tagline':'','accent':'teal',
-       'health':True,'report':False,'rhour':9,'tgbackup':False,'reboot':'off','rbday':0,'rbtime':'04:00','announce':'','cname':'{user}-{proto}','flag':'','autoclean':True,'rports':{},'fsite':'off','ftitle':'','xauto':False,'ddns_dom':'','ddns_tok':'','ovhost':'','dns_ns':'','hy_bw':0,'cdn_dom':'','cdn_addr':'','perf':'balanced','h443':True,
+       'health':True,'report':False,'rhour':9,'tgbackup':False,'reboot':'off','rbday':0,'rbtime':'04:00','announce':'','cname':'{user}-{proto}','flag':'','autoclean':True,'rports':{},'fsite':'off','ftitle':'','xauto':False,'ddns_dom':'','ddns_tok':'','ovhost':'','dns_ns':'','slip_ns':'','vay_ns':'','hy_bw':0,'cdn_dom':'','cdn_addr':'','perf':'balanced','h443':True,
        'tgshare':False,'tgib':True,'pfix':False,'jsub':True,'jfrag':True,'jpk':'tlshello','jlen':'100-200','jint':'10-20','jnoise':False}
     try: s.update({k:v for k,v in json.loads(rd(SETF)).items() if k in s})
     except Exception: pass
@@ -2843,8 +2859,10 @@ def dns_keys():
         os.chmod(DNSD+'/server.key',0o600); log('dns tunnel: new key')
     return rd(DNSD+'/server.pub').strip()
 def dns_setup(restart=True):
-    """Key, start script and the UDP 53 redirect. The tunnel runs only when a nameserver domain is set."""
-    if not dns_on(): return
+    """Keys, start scripts and the UDP 53 redirect for every DNS tunnel. A tunnel runs only when its domain is set."""
+    if dns_on(): dnstt_setup(restart)
+    fd_setup(restart); dns_redirect(True)
+def dnstt_setup(restart=True):
     with DNSL:
         dns_keys(); ns=dns_ns()
         sh='#!/bin/sh\n# ReXUI DNS tunnel. Made by the panel, changes are overwritten.\n'+(
@@ -2852,16 +2870,27 @@ def dns_setup(restart=True):
         ch=wtext(DNSD+'/run.sh',sh,0o700)
         if restart and (ch or (ns and run('systemctl','is-active','--quiet','rexui-dns').returncode)):
             run('systemctl','enable' if ns else 'disable','rexui-dns'); run('systemctl','restart' if ns else 'stop','rexui-dns')
-    dns_redirect(True)
+def qhex(d):
+    """A domain the way it travels inside a DNS packet (length + label ..., 0), for the iptables string match."""
+    return '|'+''.join('%02x'%len(l)+l.encode().hex() for l in d.lower().strip('.').split('.'))+'00|'
+FDERR={}
 def dns_redirect(force=False):
-    if not dns_on() or not shutil.which('iptables'): return
-    on=bool(dns_ns())
-    if not force and on==DNSRULE[0] and (not on or run('iptables','-w','-t','nat','-C','PREROUTING','-j','REXUI_DNS').returncode==0): return
+    """UDP 53 -> the right tunnel: Slipstream and VayDNS by their domain name inside the packet, everything else -> dnstt."""
+    if not shutil.which('iptables') or not (dns_on() or any(fd_on(k) for k in FDT)): return
+    by=tuple((k,fd_ns(k)) for k in FDT if fd_on(k) and fd_ns(k)); gen=dns_on() and bool(dns_ns()); on=(by,gen)
+    if not force and on==DNSRULE[0] and (not (by or gen) or run('iptables','-w','-t','nat','-C','PREROUTING','-j','REXUI_DNS').returncode==0): return
+    bad=set()
     for f in FAM:
         i=lambda *a:run(f,'-w','-t','nat',*a)
         i('-N','REXUI_DNS'); i('-F','REXUI_DNS')
-        if on: i('-A','REXUI_DNS','-p','udp','-m','addrtype','--dst-type','LOCAL','--dport','53','-j','REDIRECT','--to-ports','5300')
+        for k,ns in by:
+            if i('-A','REXUI_DNS','-p','udp','-m','addrtype','--dst-type','LOCAL','--dport','53','-m','string','--algo','bm','--icase',
+                 '--hex-string',qhex(ns),'-j','REDIRECT','--to-ports',str(FDT[k]['port'])).returncode and f=='iptables': bad.add(k)
+        if gen: i('-A','REXUI_DNS','-p','udp','-m','addrtype','--dst-type','LOCAL','--dport','53','-j','REDIRECT','--to-ports','5300')
         if i('-C','PREROUTING','-j','REXUI_DNS').returncode: i('-I','PREROUTING','1','-j','REXUI_DNS')
+    for k in FDT:
+        if k in bad: FDERR[k]='This server cannot sort DNS by name (the iptables "string" module is missing), so %s cannot share UDP 53.'%FDT[k]['name']; log('dns:',FDERR[k])
+        else: FDERR.pop(k,None)
     DNSRULE[0]=on
 def dns_purge():
     for f in FAM:
@@ -2869,22 +2898,80 @@ def dns_purge():
         while i('-D','PREROUTING','-j','REXUI_DNS').returncode==0: pass
         i('-F','REXUI_DNS'); i('-X','REXUI_DNS')
 def dns_set(d):
-    v=hostok(d.get('dns_ns'),'DNS tunnel domain')
-    if v and (v.count('.')<2 or re.fullmatch(r'[\d.]+',v)): raise Err('Use a subdomain of your own domain, like t.example.com')
-    if v.endswith('duckdns.org'): raise Err('DuckDNS cannot delegate a nameserver. Use your own domain.')
-    s=sload(); s['dns_ns']=v; wjson(SETF,s,0o600); dns_setup(); xray_apply(); return {'ok':1}
+    s=sload(); new={}
+    for key,lab,ex in (('dns_ns','SlowDNS domain','t'),('slip_ns','Slipstream domain','slip'),('vay_ns','VayDNS domain','vay')):
+        if key not in d: continue
+        v=hostok(d.get(key),lab)
+        if v and (v.count('.')<2 or re.fullmatch(r'[\d.]+',v)): raise Err('%s: use a subdomain of your own domain, like %s.example.com'%(lab,ex))
+        if v.endswith('duckdns.org'): raise Err('DuckDNS cannot delegate a nameserver. Use your own domain.')
+        new[key]=v
+    m=dict((k,s.get(k,'')) for k in ('dns_ns','slip_ns','vay_ns')); m.update(new); v=[x for x in m.values() if x]
+    if len(v)!=len(set(v)): raise Err('Each DNS tunnel needs its own domain (for example t., slip. and vay.)')
+    for a in v:
+        if any(b!=a and a.endswith('.'+b) for b in v): raise Err('%s is inside another tunnel domain. Use separate names like t., slip. and vay.'%a)
+    s.update(new); wjson(SETF,s,0o600); dns_setup(); xray_apply(); return {'ok':1}
 def dns_links(u,s=None):
     s=s or sload()
     return [('V2Ray inside the DNS tunnel','vless://%s@127.0.0.1:%d?encryption=none&security=none&type=tcp#%s'%(u['uuid'],DNSUP,cfgname(u,'dns','DNS V2Ray',s)))]
+# ---------- Fast DNS tunnels: Slipstream (QUIC) and VayDNS (KCP), SSH over DNS for the SlipNet app ----------
+FDT={'slip':{'name':'Slipstream','bin':'/usr/local/bin/slipstream-server','unit':'rexui-slip','port':5310,'key':'slip_ns'},
+     'vay':{'name':'VayDNS','bin':'/usr/local/bin/vaydns-server','unit':'rexui-vay','port':5311,'key':'vay_ns'}}
+def fd_on(k): return os.path.exists(FDT[k]['bin'])
+def fd_ns(k): return sload().get(FDT[k]['key'],'')
+def fd_pub(k): return rd(T+'/vay/server.pub').strip() if k=='vay' else ''
+def fd_keys(k):
+    d=T+'/'+k; os.makedirs(d,exist_ok=True); os.chmod(d,0o700)
+    if k=='vay' and not (os.path.exists(d+'/server.key') and os.path.exists(d+'/server.pub')):
+        r=run(FDT[k]['bin'],'-gen-key','-privkey-file',d+'/server.key','-pubkey-file',d+'/server.pub',t=30)
+        if r.returncode: log('vaydns key:',(r.stderr or '').strip()[-200:])
+        else: os.chmod(d+'/server.key',0o600); log('vaydns: new key')
+    if k=='slip' and not (os.path.exists(d+'/cert.pem') and os.path.exists(d+'/key.pem')):
+        r=run('openssl','req','-x509','-newkey','ec','-pkeyopt','ec_paramgen_curve:prime256v1','-nodes','-days','3650','-subj','/CN=slipstream',
+              '-keyout',d+'/key.pem','-out',d+'/cert.pem',t=30)
+        if r.returncode: log('slipstream cert:',(r.stderr or '').strip()[-200:])
+        else: os.chmod(d+'/key.pem',0o600)
+def fd_cmd(k,ns):
+    b=FDT[k]['bin']; d=T+'/'+k; p=FDT[k]['port']
+    if k=='slip': return '%s --dns-listen-host %s --dns-listen-port %d --cert %s/cert.pem --key %s/key.pem --domain %s --target-address 127.0.0.1:%d --max-connections 2048'%(
+        b,'::' if os.path.exists('/proc/net/if_inet6') else '0.0.0.0',p,d,d,ns,DNSMUX)
+    return '%s -udp :%d -privkey-file %s/server.key -mtu 1232 -domain %s -upstream 127.0.0.1:%d -idle-timeout 10s -keepalive 2s -clientid-size 2'%(b,p,d,ns,DNSMUX)
+def fd_setup(restart=True):
+    for k,c in FDT.items():
+        if not fd_on(k): continue
+        with DNSL:
+            fd_keys(k); ns=fd_ns(k)
+            sh='#!/bin/sh\n# ReXUI %s tunnel. Made by the panel, changes are overwritten.\n'%c['name']+('exec %s\n'%fd_cmd(k,ns) if ns else 'echo "Set the %s domain in the panel (Settings -> DNS tunnels)"; exit 0\n'%c['name'])
+            ch=wtext(T+'/'+k+'/run.sh',sh,0o700)
+            if restart and (ch or (ns and run('systemctl','is-active','--quiet',c['unit']).returncode)):
+                run('systemctl','enable' if ns else 'disable',c['unit']); run('systemctl','restart' if ns else 'stop',c['unit'])
+SNT='22|{t}_ssh|{t2}|{ns}|8.8.8.8:53:0|0|5000|bbr|1080|127.0.0.1|0|{pub}|{u}|{p}|1|{u}|{p}|{port}|0|{ip}|0||udp|password||||0|443|||0||0|0||0||0|0|1080|0|txt|101|0|0|0|0|0|{cid}|0|||8080||0|/|1||'
+def slipnet(k,ns,pub,u,ip,port):
+    """Import link for the SlipNet app (same format SlipGate prints): SSH inside the DNS tunnel."""
+    if not u.get('pw') or '|' in u['name']+u['pw']: return ''
+    t={'slip':('slipstream','slipstream','0'),'vay':('vaydns','vaydns','2'),'dns':('dnstt','dnstt','0')}[k]
+    return 'slipnet://'+base64.b64encode(SNT.format(t=t[0],t2=t[1],ns=ns,pub=pub,u=u['name'],p=u['pw'],port=port,ip=ip,cid=t[2]).encode()).decode()
 def sdns_info(u):
-    """SlowDNS for an SSH user: SSH inside the DNS tunnel (HTTP Custom / HTTP Injector)."""
-    if not hassh(u) or not dns_on() or not dns_ns(): return None
-    return {'ns':dns_ns(),'pub':rd(DNSD+'/server.pub').strip(),'ip':IPS['v4'] or local_ip(),'port':P('SSH_PORT',22)}
+    """DNS tunnels for an SSH user: SSH inside Slipstream / VayDNS (SlipNet) or dnstt (SlowDNS: HTTP Custom, HTTP Injector, SlipNet)."""
+    if not hassh(u): return None
+    ip=IPS['v4'] or local_ip(); port=P('SSH_PORT',22); L=[]
+    for k,lab,spd,apps in (('slip','Slipstream','Fastest','SlipNet'),('vay','VayDNS','Fast','SlipNet')):
+        ns=fd_ns(k)
+        if fd_on(k) and ns: pub=fd_pub(k); L.append({'k':k,'name':lab,'sp':spd,'ns':ns,'pub':pub,'apps':apps,'link':slipnet(k,ns,pub,u,ip,port)})
+    if dns_on() and dns_ns():
+        pub=rd(DNSD+'/server.pub').strip(); L.append({'k':'dns','name':'SlowDNS (DNSTT)','sp':'Normal','ns':dns_ns(),'pub':pub,'apps':'HTTP Custom, HTTP Injector, SlipNet','link':slipnet('dns',dns_ns(),pub,u,ip,port)})
+    return {'ip':ip,'port':port,'tun':L} if L else None
+def nshint(ns):
+    """ns host to suggest for a tunnel domain: t.example.com -> ns.example.com, slip2.example.com -> ns2.example.com"""
+    if ns.count('.')<2: return ''
+    a,b=ns.split('.',1); m=re.search(r'(\d+)$',a)
+    return 'ns%s.%s'%(m.group(1) if m else '',b)
+def fd_info():
+    return {k:{'on':fd_on(k),'ns':fd_ns(k),'pub':fd_pub(k),'nsh':nshint(fd_ns(k)),'err':FDERR.get(k,'')} for k in FDT}
 def dns_info(u=None):
     if u is not None and not hasdns(u): return None
     ns=dns_ns()
     return {'on':dns_on(),'ns':ns,'pub':rd(DNSD+'/server.pub').strip() if dns_on() else '','ip':IPS['v4'] or local_ip(),
-            'nsh':'ns.'+ns.split('.',1)[1] if ns.count('.')>=2 else '','cnt':os.path.exists(DNSCNT)}
+            'nsh':nshint(ns),'cnt':os.path.exists(DNSCNT),'fd':fd_info() if u is None else None}
 
 # ---------- CDN mode (Cloudflare) ----------
 CF_HTTPS=(443,2053,2083,2087,2096,8443); CF_HTTP=(80,8080,8880,2052,2082,2086,2095)
@@ -3043,7 +3130,7 @@ def port_list():
     if ov_on(): L+=[('OpenVPN','OVPN1_PORT',1194,'tcp'),('OpenVPN','OVPN2_PORT',110,'tcp'),('HTTP proxy (OpenVPN)','SQUID_PORT',3128,'tcp')]
     if hy_on(): L+=[('Hysteria2','HY_PORT',443,'udp')]
     if wg_on(): L+=[('WireGuard','WG_PORT',51820,'udp')]
-    if dns_on() and s.get('dns_ns'): L+=[('DNS tunnel','',53,'udp')]
+    if (dns_on() and s.get('dns_ns')) or any(fd_on(k) and s.get(FDT[k]['key']) for k in FDT): L+=[('DNS tunnel','',53,'udp')]
     if h_on(): L=[(('443 mode: SSL and all TLS' if n=='SSH SSL' else '80 mode: WS, XHTTP, website' if n=='Fake website' else n),k,d,pr) for n,k,d,pr in L]
     return [(n,(P(k,d) if k else d),pr) for n,k,d,pr in L]
 def ss_listeners():
@@ -3082,7 +3169,7 @@ def ports_view():
         res.append({'name':n,'port':p,'proto':pr,'listen':bool(prog),'prog':prog,'fw':f})
     hop=hyhop() if hy_on() else None
     if hop: res.append({'name':'Hysteria2 port hopping','port':'%d-%d'%hop,'proto':'udp','listen':True,'prog':'redirect','fw':'off' if fw is None else ('open' if any(x[0]=='udp' and x[1]<=hop[0] and x[2]>=hop[1] for x in fw) else 'closed')})
-    known={'haproxy','sshd','xray','stunnel4','stunnel','python3','openvpn','squid','hysteria','dnstt-server','badvpn-udpgw','systemd-resolve','chronyd','dhclient','systemd-network'}
+    known={'haproxy','sshd','xray','stunnel4','stunnel','python3','openvpn','squid','hysteria','dnstt-server','slipstream-serv','slipstream-server','vaydns-server','badvpn-udpgw','systemd-resolve','chronyd','dhclient','systemd-network'}
     other=[{'port':p,'proto':pr,'prog':g} for (pr,p),g in sorted(ls.items(),key=lambda x:(x[0][0],x[0][1])) if (pr,p) not in seen and g not in known]
     dup={}
     for n,p,pr in mine: dup.setdefault((pr,p),[]).append(n)
@@ -3273,20 +3360,18 @@ def server_check():
             elif ip in a: add('cdn','CDN domain','fail','%s points straight to this server. Turn the cloud orange (Proxied) in Cloudflare.'%cd)
             else: add('cdn','CDN domain','fail','%s does not resolve to Cloudflare (%s). Add an A record to this server with the orange cloud.'%(cd,', '.join(a) or 'no record'))
         except Exception as e: add('cdn','CDN domain','warn','Could not check: %s'%str(e)[:60])
-    ns=s.get('dns_ns')
-    if ns and dns_on():
+    for tid,lab,ns in (('dnsns','SlowDNS',s.get('dns_ns') if dns_on() else ''),('dnsslip','Slipstream',s.get('slip_ns') if fd_on('slip') else ''),('dnsvay','VayDNS',s.get('vay_ns') if fd_on('vay') else '')):
+        if not ns: continue
         try:
-            base=ns.split('.',1)[1]; nsh='ns.'+base
-            a=dnsq(nsh)['an']
-            if ip and ip not in a: add('dnsns','DNS tunnel','fail','%s must point to this server (%s), it points to %s.'%(nsh,ip,', '.join(a) or 'nothing'))
-            else:
-                par=dnsq(base,'NS')['an']; deleg=[]
-                if par:
-                    pip=dnsq(par[0])['an']
-                    if pip: q=dnsq(ns,'NS',pip[0]); deleg=q['an']+q['ns']
-                if any(x.rstrip('.').lower()==nsh for x in deleg): add('dnsns','DNS tunnel','ok','%s is handed to %s, which points here.'%(ns,nsh))
-                else: add('dnsns','DNS tunnel','fail','No NS record for %s → %s yet. Add it in your DNS (Cloudflare: type NS).'%(ns,nsh))
-        except Exception as e: add('dnsns','DNS tunnel','warn','Could not check: %s'%str(e)[:60])
+            base=ns.split('.',1)[1]; par=dnsq(base,'NS')['an']; deleg=[]
+            if par:
+                pip=dnsq(par[0])['an']
+                if pip: q=dnsq(ns,'NS',pip[0]); deleg=[x.rstrip('.').lower() for x in q['an']+q['ns'] if not re.fullmatch(r'[\d.:]+',x)]
+            if not deleg: add(tid,lab,'fail','No NS record for %s yet. Add it in your DNS (Cloudflare: type NS, name %s, value %s).'%(ns,ns.split('.')[0],nshint(ns))); continue
+            nsh=deleg[0]; a=dnsq(nsh)['an']
+            if ip and ip not in a: add(tid,lab,'fail','%s is handed to %s, but %s points to %s, not this server (%s). Fix its A record (grey cloud).'%(ns,nsh,nsh,', '.join(a) or 'nothing',ip))
+            else: add(tid,lab,'ok','%s is handed to %s, which points here.'%(ns,nsh))
+        except Exception as e: add(tid,lab,'warn','Could not check: %s'%str(e)[:60])
     if ov_on():
         f=rd('/proc/sys/net/ipv4/ip_forward').strip()=='1'
         nat=run('iptables','-w','-t','nat','-C','POSTROUTING','-j','REXUI_NAT').returncode==0
@@ -3300,7 +3385,7 @@ def server_check():
     ls=ss_listeners(); bad=[]
     for n,p,pr in port_list():
         g=ls.get((pr,p))
-        if g and g!='?' and g not in ('haproxy','sshd','xray','stunnel4','stunnel','python3','openvpn','squid','hysteria','dnstt-server'): bad.append('%s %d/%s used by %s'%(n,p,pr,g))
+        if g and g!='?' and g not in ('haproxy','sshd','xray','stunnel4','stunnel','python3','openvpn','squid','hysteria','dnstt-server','slipstream-serv','slipstream-server','vaydns-server'): bad.append('%s %d/%s used by %s'%(n,p,pr,g))
     if bad: add('clash','Port conflicts','fail','; '.join(bad))
     sync=run('timedatectl','show','-p','NTPSynchronized','--value').stdout.strip()
     if sync: add('time','Clock','ok' if sync=='yes' else 'warn','In sync.' if sync=='yes' else 'The clock is not synced. Reality and TLS can fail with a wrong clock.',None if sync=='yes' else 'ntp')
@@ -3445,7 +3530,7 @@ def h_ssl_move(on):
     """While 443 mode is on, stunnel's SSH SSL service moves to 127.0.0.1:10443 so HAProxy can use port 443."""
     f='/etc/stunnel/stunnel.conf'; t=rd(f)
     if not t: return False
-    want='127.0.0.1:10443' if on and P('SSL_PORT',443)==443 else str(P('SSL_PORT',443))
+    want='127.0.0.1:10443' if on and P('SSL_PORT',443)==443 else (':::' if os.path.exists('/proc/net/if_inet6') else '')+str(P('SSL_PORT',443))   # ':::port' = IPv4 + IPv6 in one socket
     n=re.sub(r'(\[ssh-ssl\][^\[]*?accept\s*=\s*)\S+',lambda m:m.group(1)+want,t,count=1)
     if n==t: return False
     wtext(f,n,0o644); run('systemctl','restart','stunnel4'); return True
@@ -3576,6 +3661,10 @@ def backup_obj():
     except Exception as e: log('backup openvpn:',repr(e))
     k,pb=rd(DNSD+'/server.key').strip(),rd(DNSD+'/server.pub').strip()
     if re.fullmatch(r'[0-9a-f]{64}',k) and re.fullmatch(r'[0-9a-f]{64}',pb): o['dns']={'key':k,'pub':pb}
+    k,pb=rd(T+'/vay/server.key').strip(),rd(T+'/vay/server.pub').strip()
+    if re.fullmatch(r'[0-9a-f]{64}',k) and re.fullmatch(r'[0-9a-f]{64}',pb): o['vay']={'key':k,'pub':pb}
+    c,k=rd(T+'/slip/cert.pem'),rd(T+'/slip/key.pem')
+    if 'BEGIN CERTIFICATE' in c and 'PRIVATE KEY' in k: o['slip']={'cert':c,'key':k}
     wb=wg_backup()
     if wb: o['wg']=wb
     o['inbounds']=ib_load()
@@ -3635,6 +3724,14 @@ def restore(o):
     if re.fullmatch(r'[0-9a-f]{64}',str(dk.get('key',''))) and re.fullmatch(r'[0-9a-f]{64}',str(dk.get('pub',''))):
         os.makedirs(DNSD,exist_ok=True); os.chmod(DNSD,0o700)
         if wtext(DNSD+'/server.key',dk['key']+'\n')|wtext(DNSD+'/server.pub',dk['pub']+'\n',0o644) and dns_on() and dns_ns(): run('systemctl','restart','rexui-dns')
+    vk=o.get('vay') if isinstance(o.get('vay'),dict) else {}
+    if re.fullmatch(r'[0-9a-f]{64}',str(vk.get('key',''))) and re.fullmatch(r'[0-9a-f]{64}',str(vk.get('pub',''))):
+        os.makedirs(T+'/vay',exist_ok=True); os.chmod(T+'/vay',0o700)
+        if wtext(T+'/vay/server.key',vk['key']+'\n')|wtext(T+'/vay/server.pub',vk['pub']+'\n',0o644) and fd_on('vay') and fd_ns('vay'): run('systemctl','restart','rexui-vay')
+    sk=o.get('slip') if isinstance(o.get('slip'),dict) else {}
+    if 'BEGIN CERTIFICATE' in str(sk.get('cert','')) and 'PRIVATE KEY' in str(sk.get('key','')):
+        os.makedirs(T+'/slip',exist_ok=True); os.chmod(T+'/slip',0o700)
+        if wtext(T+'/slip/cert.pem',sk['cert'],0o644)|wtext(T+'/slip/key.pem',sk['key']) and fd_on('slip') and fd_ns('slip'): run('systemctl','restart','rexui-slip')
     if isinstance(o.get('wg'),dict): wg_restore(o['wg'])
     if isinstance(o.get('inbounds'),list) and o['inbounds']:
         try: ib_restore(o['inbounds'])
@@ -3686,8 +3783,8 @@ def listening(udp=False):
             p=l.split()
             if len(p)>3 and p[3]==('07' if udp else '0A'): s.add(int(p[1].rsplit(':',1)[1],16))
     return s
-UNITS=['ssh','sshd','stunnel4','ws-ssh','badudp','fail2ban','xray','rexui-ovpn@rx1194','rexui-ovpn@rx110','squid','rexui-hy2','rexui-wg','rexui-dns']
-RESTART={'haproxy','ssh','stunnel4','ws-ssh','badudp','fail2ban','xray','rexui-ovpn@rx1194','rexui-ovpn@rx110','squid','rexui-hy2','rexui-wg','rexui-dns'}
+UNITS=['ssh','sshd','stunnel4','ws-ssh','badudp','fail2ban','xray','rexui-ovpn@rx1194','rexui-ovpn@rx110','squid','rexui-hy2','rexui-wg','rexui-dns','rexui-slip','rexui-vay']
+RESTART={'haproxy','ssh','stunnel4','ws-ssh','badudp','fail2ban','xray','rexui-ovpn@rx1194','rexui-ovpn@rx110','squid','rexui-hy2','rexui-wg','rexui-dns','rexui-slip','rexui-vay'}
 def units():
     st={}
     for blk in run('systemctl','show','-p','Id,LoadState,ActiveState',*[u+'.service' for u in UNITS]).stdout.strip().split('\n\n'):
@@ -3712,13 +3809,14 @@ def services():
     for name,u,port in [('SSH','ssh',P('SSH_PORT',22)),('SSL','stunnel4',P('SSL_PORT',443)),('SSH WS','ws-ssh',P('WS_PORT',8880)),
                         ('SSH WS TLS','stunnel4',P('WSTLS_PORT',2083)),('UDPGW','badudp',P('UDPGW_PORT',7300)),('Fail2ban','fail2ban',0),
                         *xsvc(),
-                        ('OpenVPN TCP','rexui-ovpn@rx1194',P('OVPN1_PORT',1194)),('OpenVPN TCP','rexui-ovpn@rx110',P('OVPN2_PORT',110)),('HTTP proxy (Squid)','squid',P('SQUID_PORT',3128)),('Hysteria2 UDP','rexui-hy2',-hyport()),('WireGuard UDP','rexui-wg',-wgport()),('DNS tunnel','rexui-dns',-5300)]:
+                        ('OpenVPN TCP','rexui-ovpn@rx1194',P('OVPN1_PORT',1194)),('OpenVPN TCP','rexui-ovpn@rx110',P('OVPN2_PORT',110)),('HTTP proxy (Squid)','squid',P('SQUID_PORT',3128)),('Hysteria2 UDP','rexui-hy2',-hyport()),('WireGuard UDP','rexui-wg',-wgport()),('DNS tunnel','rexui-dns',-5300),('Slipstream (DNS)','rexui-slip',-5310),('VayDNS (DNS)','rexui-vay',-5311)]:
         l,a=s(u); up_=port<0; port=abs(port)
         v='NOT INSTALLED' if l=='not-found' else 'RUNNING' if a=='active' and (not port or port in (lu if up_ else ls)) else 'FAILED' if a=='failed' else 'IDLE'
         if (u.startswith('rexui-ovpn') or u=='squid') and not ov_on(): continue
         if u=='rexui-hy2' and not hy_on(): continue
         if u=='rexui-wg' and not wg_on(): continue
         if u=='rexui-dns' and not dns_on(): continue
+        if u in ('rexui-slip','rexui-vay') and not fd_on(u[6:]): continue
         out.append({'name':name,'unit':u,'port':port,'st':v,'udp':up_})
     return out
 WDOG={}
@@ -3735,7 +3833,7 @@ def watchdog():
         WDOG.clear(); return
     en=run('systemctl','is-enabled',*sorted(bad)).stdout.split()
     for u,e in zip(sorted(bad),en+['']*len(bad)):
-        if e!='enabled' or (u=='rexui-dns' and not dns_ns()): WDOG.pop(u,None); continue
+        if e!='enabled' or (u=='rexui-dns' and not dns_ns()) or (u in ('rexui-slip','rexui-vay') and not fd_ns(u[6:])): WDOG.pop(u,None); continue
         w=WDOG.setdefault(u,{'n':0,'last':0}); w['n']+=1
         if w['n']>=2 and now-w['last']>600:
             w['n']=0; w['last']=now; run('systemctl','restart',u); log('watchdog: restarted',u)
@@ -4432,7 +4530,7 @@ def rdefault(d):
     s=sload(); s['rsni']=h; wjson(SETF,s,0o600); xray_apply(); return {'ok':1}
 
 # ---------- ReXUI new version check (GitHub, every 6 hours) ----------
-RXVER='2.0.3'; RXURL=os.environ.get('REXUI_UPURL','https://raw.githubusercontent.com/chaliraza777/ReXUI/main/install.sh'); RXUPF=T+'/rxup.json'; RXUP={'latest':'','t':0}
+RXVER='2.0.4'; RXURL=os.environ.get('REXUI_UPURL','https://raw.githubusercontent.com/chaliraza777/ReXUI/main/install.sh'); RXUPF=T+'/rxup.json'; RXUP={'latest':'','t':0}
 def vtup(v): return tuple(int(x) for x in re.findall(r'\d+',v)[:3])
 def rx_check():
     import urllib.request
@@ -4795,7 +4893,7 @@ if __name__=='__main__':
             except Err as e: print(e); sys.exit(1)
         print('Performance mode:',perf_apply())
     elif a[0]=='dns-setup':
-        try: dns_setup(restart=False); print('DNS tunnel ready' if dns_on() else 'DNS tunnel is not installed')
+        try: dns_setup(restart=False); print('DNS tunnels ready' if dns_on() or any(fd_on(k) for k in FDT) else 'DNS tunnel is not installed')
         except Exception as e: print('DNS tunnel setup failed:',e); sys.exit(1)
     elif a[0]=='wg-up':
         try: print('WireGuard ready' if wg_up() else 'WireGuard is not available on this server'); wg_sync()
@@ -4903,6 +5001,9 @@ label{display:block;font-size:13px;color:var(--m);font-weight:600;margin:12px 0 
 .empty{text-align:center;padding:40px 10px;color:var(--m)}
 .sg{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));align-items:start}
 .kv{display:flex;align-items:baseline;gap:12px;padding:8px 0;border-bottom:1px solid var(--l);font-size:13.5px}.kv:last-child{border:0}
+.dtn{border:1px solid var(--l);border-radius:10px;padding:8px 12px 10px;margin-top:10px}.dnth{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:2px 0 4px}.dnth>small{color:var(--m)}.dntf{background:var(--a);color:#fff;border-radius:6px;padding:1px 6px;font-size:11px;font-weight:600;margin-left:4px}a.btn{text-decoration:none;display:inline-flex;align-items:center}
+.dg h4{margin:16px 0 6px;font-size:14px;display:flex;gap:8px;align-items:center}.dgn{width:22px;height:22px;border-radius:50%;background:var(--a);color:#fff;display:inline-grid;place-items:center;font-size:12px;flex:none}.dgb{border:1px solid var(--l);border-radius:10px;padding:7px 10px;font-size:13px;line-height:1.45}.dgr{display:flex;align-items:center;gap:6px;margin-top:4px}.dgr .dgb{flex:1;text-align:center}.dga{color:var(--m);flex:none}.dgd{text-align:center;color:var(--m);line-height:1.2}.dgt{display:grid;grid-template-columns:auto 1fr;border:1px solid var(--l);border-radius:10px;overflow:hidden;font-size:13px}.dgt>div{padding:7px 10px;border-top:1px solid var(--l)}.dgt>div:nth-child(-n+2){border-top:0}.dgt .k{font-weight:600;white-space:nowrap;background:rgba(127,127,127,.07)}.dgc{display:inline-block;font-size:11px;font-weight:600;border-radius:6px;padding:0 6px;margin-left:4px}.dgc.g{background:rgba(127,127,127,.18)}.dgc.o{background:#f3802033;color:#c25e0a}.dgw{border-left:4px solid #e0a100;background:rgba(224,161,0,.1);padding:8px 10px;border-radius:6px;font-size:13px;margin-top:10px}
+
 .kv span{color:var(--m);white-space:nowrap}.kv b{margin-left:auto;text-align:right;font-weight:600;word-break:break-all}
 .ct{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}
 .note{font-size:13px;color:var(--m);margin:4px 0 10px}
@@ -5039,7 +5140,7 @@ a.btn{text-decoration:none;color:var(--t)}a.btn.pri{color:#fff}
 @media(max-width:1100px){.kps{grid-template-columns:repeat(3,minmax(0,1fr))}.g4{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:860px){.kps{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.kps .kp:last-child{grid-column:span 2}.g4{gap:10px}.hero{padding:16px}.hero h2{font-size:18px}.hb{width:100%;flex-wrap:nowrap}.hb .btn{flex:1 1 0;justify-content:center;white-space:nowrap;padding:8px 6px;font-size:13px;min-width:0}.kp{padding:11px 12px;gap:10px}.gc .ap{display:none}.gi .sub{font-size:11.5px}.ring{width:52px;height:52px}.gt{gap:9px}.kt b{font-size:18px}.ki{width:34px;height:34px}}
 @media(prefers-reduced-motion:reduce){.hdot{animation:none}}
-.pwr{display:block;padding:12px 18px 16px;font-size:12px;color:var(--m);text-decoration:none}.pwr:hover b{color:var(--a)}.pwm{display:none;text-align:center;font-size:12px;color:var(--m);margin:18px 0 4px;text-decoration:none}@media(max-width:860px){.pwm{display:block}}
+.gdl{display:block;padding:12px 18px 0;font-size:13px;font-weight:700;color:var(--t);text-decoration:none}.gdl:hover{color:var(--a)}.gdm{display:none;text-align:center;padding:18px 0 0}@media(max-width:860px){.gdm{display:block}}.pwr{display:block;padding:12px 18px 16px;font-size:12px;color:var(--m);text-decoration:none}.pwr:hover b{color:var(--a)}.pwm{display:none;text-align:center;font-size:12px;color:var(--m);margin:18px 0 4px;text-decoration:none}@media(max-width:860px){.pwm{display:block}}
 .tri b,.pair b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.tri>div,.pair>div{min-width:0}
 @media(min-width:861px) and (max-width:1100px){.kps{grid-template-columns:repeat(6,minmax(0,1fr))}.kps .kp{grid-column:span 2}.kps .kp:nth-child(n+4){grid-column:span 3}.tri b{font-size:17px}.pair b{font-size:19px}}
 .khd{margin-bottom:12px}.kts{display:inline-flex;gap:4px;padding:3px;background:var(--c);border:1px solid var(--l);border-radius:12px;max-width:100%;overflow-x:auto}
@@ -5181,10 +5282,10 @@ a.btn{text-decoration:none;color:var(--t)}a.btn.pri{color:#fff}
 <label for="lp">Password</label><div class="fi"><span data-i="lock"></span><input id="lp" type="password" autocomplete="current-password"><button type="button" class="ib" id="lpe" aria-label="Show password"></button></div>
 <div id="lcw" hidden><label for="lc">6-digit code from your authenticator app</label><div class="fi"><span data-i="shield"></span><input id="lc" inputmode="numeric" autocomplete="one-time-code" maxlength="6"></div></div>
 <div id="capw" hidden><label for="lcap">Type the letters from the picture</label><div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><img id="capi" alt="Security check picture" width="200" height="64" style="border-radius:8px;max-width:100%"><button type="button" class="ib" id="capr" aria-label="Show a new picture"></button></div><div class="fi"><span data-i="shield"></span><input id="lcap" autocapitalize="characters" autocomplete="off" spellcheck="false" maxlength="8"></div></div>
-<div class="err" id="le" role="alert"></div><button class="btn pri lbtn">Log in</button><p class="lft">Protected panel · ReXUI v2.0.3</p></form></div>
-<div id="app" hidden><aside><div class="brand"><b class="logo blogo" aria-label="ReXUI"><span>Re</span><i>X</i><span>UI</span></b><button class="ib sxb" aria-label="Search" title="Search (/)" style="margin-left:auto"></button><button class="ib thb" id="th" aria-label="Switch theme"></button></div><nav id="nav"></nav><a class="pwr" href="https://github.com/chaliraza777/ReXUI" target="_blank" rel="noopener">Powered by <b>ReXUI</b> v2.0.3</a></aside>
-<main><div id="mt"><b class="logo blogo" aria-label="ReXUI"><span>Re</span><i>X</i><span>UI</span></b><button class="ib sxb" aria-label="Search"></button><button class="ib thb" aria-label="Switch theme"></button><button class="ib" id="lo2" aria-label="Log out"></button></div><div id="cbn"></div><div class="hdr"><span class="chip" id="xs"></span><span class="ver">ReXUI v2.0.3</span><small class="m" id="upd" style="margin-left:auto"></small></div><div id="pg"></div><a class="pwm" href="https://github.com/chaliraza777/ReXUI" target="_blank" rel="noopener">Powered by ReXUI v2.0.3</a></main><nav id="bn" aria-label="Main"></nav></div>
-<div id="dt" hidden><div class="dts"><div class="dth"><b>User details</b><button class="btn sm" id="dx" aria-label="Close">Close</button></div><div id="dtb"></div></div></div>
+<div class="err" id="le" role="alert"></div><button class="btn pri lbtn">Log in</button><p class="lft">Protected panel · ReXUI v2.0.4</p></form></div>
+<div id="app" hidden><aside><div class="brand"><b class="logo blogo" aria-label="ReXUI"><span>Re</span><i>X</i><span>UI</span></b><button class="ib sxb" aria-label="Search" title="Search (/)" style="margin-left:auto"></button><button class="ib thb" id="th" aria-label="Switch theme"></button></div><nav id="nav"></nav><a class="gdl" href="#" data-gd="1">How to set up your server</a><a class="pwr" href="https://github.com/chaliraza777/ReXUI" target="_blank" rel="noopener">Powered by <b>ReXUI</b> v2.0.4</a></aside>
+<main><div id="mt"><b class="logo blogo" aria-label="ReXUI"><span>Re</span><i>X</i><span>UI</span></b><button class="ib sxb" aria-label="Search"></button><button class="ib thb" aria-label="Switch theme"></button><button class="ib" id="lo2" aria-label="Log out"></button></div><div id="cbn"></div><div class="hdr"><span class="chip" id="xs"></span><span class="ver">ReXUI v2.0.4</span><small class="m" id="upd" style="margin-left:auto"></small></div><div id="pg"></div><a class="gdl gdm" href="#" data-gd="1">How to set up your server</a><a class="pwm" href="https://github.com/chaliraza777/ReXUI" target="_blank" rel="noopener">Powered by ReXUI v2.0.4</a></main><nav id="bn" aria-label="Main"></nav></div>
+<div id="dt" hidden><div class="dts"><div class="dnth"><b>User details</b><button class="btn sm" id="dx" aria-label="Close">Close</button></div><div id="dtb"></div></div></div>
 <div id="md" hidden><form class="card" id="mf"></form></div>
 <div id="sxo" hidden><div class="sxp" role="dialog" aria-label="Search"><div class="fi"><span data-i="search"></span><input id="sxi" placeholder="Search users, settings, tools..." autocomplete="off" spellcheck="false" aria-label="Search"><button type="button" class="btn sm" id="sxx">Esc</button></div><div id="sxr" role="listbox"></div></div></div>
 <div id="shm" hidden><div class="card shc" role="dialog" aria-label="Share account"><div class="ct"><b>Share account</b><button class="btn sm" id="shx">Close</button></div><img id="shi" alt="Account card with QR code"><div class="mr"><button type="button" class="btn" id="shc">Copy text</button><button type="button" class="btn" id="shd">Download</button><button type="button" class="btn pri" id="shs">Share</button></div></div></div>
@@ -5238,7 +5339,7 @@ const NAV=[['ov','Overview','gauge'],['ib','Inbounds','inb'],['us:v2ray','V2Ray 
 $('#nav').innerHTML=NAV.map(n=>`<button class="nb" data-p="${n[0]}" title="${n[1]}">${I(n[2],19)}<span>${n[1]}</span></button>`).join('');
 $('#bn').innerHTML=BNAV.map(n=>`<button class="bnb" data-p="${n[0]}" aria-label="${n[1]}"><i>${I(n[2],21)}</i>${n[1]}</button>`).join('');
 async function logout(){try{await api('api/logout')}catch(x){}show(false)}
-$('#lo2').onclick=()=>{if(confirm('Log out of the panel?'))logout()};
+$('#lo2').onclick=()=>{if(confirm('Log out of the panel?'))logout()};document.querySelectorAll('.gdl').forEach(a=>a.onclick=e=>{e.preventDefault();go('gd')});
 $('#nav').onclick=$('#bn').onclick=e=>{const b=e.target.closest('[data-p]');if(!b)return;if(b.dataset.p=='lo')return logout();go(b.dataset.p)};
 function navhl(){const key=pg=='us'?'us:'+UV.kind:pg;document.querySelectorAll('.nb').forEach(b=>b.classList.toggle('on',b.dataset.p==key));document.querySelectorAll('.bnb').forEach(b=>b.classList.toggle('on',b.dataset.p==pg))}
 function go(p){const p0=p;if(p.startsWith('us:')){if(UV.kind!=p.slice(3))UV.sel=null;UV.kind=p.slice(3);ls('rx-kind',UV.kind);p='us'}pg=p;HOV=null;accent(BR.accent);if(p!='us'){UV.sel=null;selbar()}navhl();$('#pg').innerHTML='';render(true);window.scrollTo(0,0);hpush({p:p0})}
@@ -5251,7 +5352,7 @@ async function load(){try{const r=await fetch('api/state'+(D&&D.uh&&D.users?'?uh
 if(pg=='ov'&&RG!='live'&&Date.now()-HMT>60000)await loadHist();if($('#app').hidden){show(true);go(pg)}else render();hdr();$('#upd').textContent='Live · '+new Date().toLocaleTimeString()}catch(e){$('#upd').textContent='Connection lost, retrying...'}}
 function hdr(){const c=D.cert,ru=D.rxup||{};$('#cbn').innerHTML=(ru.new?`<div class="banner i" role="status">${I('refresh',17)}<div><b>ReXUI v${X(ru.latest)} is available.</b> You have v${X(ru.cur)}. Update on the server: run <code>menu</code> → 1 (Update) → 1. Users and settings are kept. <a href="https://github.com/chaliraza777/ReXUI/releases" target="_blank" rel="noopener">What's new</a></div></div>`:'')+(c.days!=null&&c.days<=30?`<div class="banner ${c.days<0?'e':'w'}" role="status">${I('cert',17)}<div><b>${c.days<0?'Your SSL certificate has expired.':'Your SSL certificate expires in '+c.days+' day'+(c.days==1?'':'s')+'.'}</b> ${X(c.name)} · Renew it, then paste the new one in Settings or use menu → 7 (SSL Certificate) on the server.</div></div>`:'');
 const x=D.svc.find(s=>s.unit=='xray'),on=x&&x.st=='RUNNING';$('#xs').innerHTML=`<span class="dot" style="background:${on?'var(--g)':'var(--r)'}"></span>Xray · ${on?'Running':'Stopped'} <span class="m">v${X(D.xray.ver||'?')}</span>`}
-function render(first){if(!D)return;if(pg=='ov'){ov();tipRestore()}else if(pg=='us')us(first);else if(pg=='on')onl();else if(pg=='sc')secp(first);else if(pg=='ib')ibp(first);else if(first)st();else stb()}
+function render(first){if(!D)return;if(pg=='ov'){ov();tipRestore()}else if(pg=='us')us(first);else if(pg=='on')onl();else if(pg=='gd'){if(first)gdp()}else if(pg=='sc')secp(first);else if(pg=='ib')ibp(first);else if(first)st();else stb()}
 const SC={RUNNING:'var(--g)',IDLE:'var(--a)',FAILED:'var(--r)','NOT INSTALLED':'var(--m)'};
 function gauge(lab,ic,val,sub,h){const v=Math.max(0,Math.min(100,val)),r=27,C=2*Math.PI*r,col=v>=90?'var(--r)':v>=70?'var(--y)':'var(--a)';
 return `<div class="card gc"><div class="gt"><svg class="ring" viewBox="0 0 64 64" width="64" height="64" aria-hidden="true"><circle cx="32" cy="32" r="${r}" fill="none" stroke="var(--c2)" stroke-width="7"/><circle cx="32" cy="32" r="${r}" fill="none" stroke="${col}" stroke-width="7" stroke-linecap="round" stroke-dasharray="${(C*v/100).toFixed(1)} ${C.toFixed(1)}" transform="rotate(-90 32 32)"/><text x="32" y="36.5" text-anchor="middle" font-size="14" font-weight="700" fill="var(--t)">${v.toFixed(0)}%</text></svg>
@@ -5311,7 +5412,7 @@ if(e.target.closest('#sel')){UV.sel=UV.sel?null:new Set();return us(true)}
 const g=e.target.closest('[data-go]');if(g){if(g.dataset.f)UV.f=g.dataset.f;return go(g.dataset.go)}
 const fl=e.target.closest('[data-f]');if(fl){UV.f=fl.dataset.f;return us()}
 if(e.target.closest('#trl'))return pg=='us'?trial():kpick(k=>trial(k));
-if(e.target.closest('#cdnb'))return jump('cdn','cdnf');if(e.target.closest('#ibj'))return go('ib');if(e.target.closest('#dnsj'))return jump('dns','dnsf');if(e.target.closest('#pgj'))return jump('pay','payf');
+if(e.target.closest('#cdnb'))return jump('cdn','cdnf');if(e.target.closest('#ibj'))return go('ib');if(e.target.closest('#dnsj'))return jump('dns','dnsf');if(e.target.closest('[data-gd]')){e.preventDefault();return go('gd')}if(e.target.closest('#pgj'))return jump('pay','payf');
 const kt=e.target.closest('[data-kind]');if(kt){UV.kind=kt.dataset.kind;ls('rx-kind',UV.kind);UV.sel=null;selbar();navhl();return us(true)}
 if(e.target.closest('#eye')){hideIp=!hideIp;return ov()}
 const t1=e.target.closest('[data-tu]');if(t1){TU=t1.dataset.tu;return ov()}const t2=e.target.closest('[data-pr]');if(t2){PRR=t2.dataset.pr;return ov()}const t3=e.target.closest('[data-trm]');if(t3){TRM=t3.dataset.trm;return ov()}
@@ -5408,6 +5509,30 @@ return `${G.alerts.map(a=>`<div class="banner e gal" role="alert">${I('warn',17)
 <div class="card mb"><div class="ct"><div class="lab">${I('globe',15)}Where users connect from</div><span class="m">${G.pending?'locating new IPs…':'Live'}</span></div>
 <div class="gmap"><svg viewBox="${vx.toFixed(0)} ${vy.toFixed(0)} ${vw.toFixed(0)} ${vh.toFixed(0)}" role="img" aria-label="World map of online users"><path d="${WORLD}" class="gland"/>${pts}</svg></div>
 <div class="gst">${st('Countries',new Set(pl.map(c=>c.cc)).size)}${st('Cities',Object.keys(by).length)}${st('Top network',top?X(top[0]):'-')}${st('Sharing alerts',G.alerts.length,G.alerts.length?'var(--r)':'')}</div></div>`}
+function gdp(){const n=D.dns||{},f=n.fd||{slip:{},vay:{}},hn=location.hostname,isip=/^[\d.]+$|:/.test(hn),lb=hn.split('.');
+const tun=[n.ns,f.slip&&f.slip.ns,f.vay&&f.vay.ns].find(x=>x);let dom='yourdomain.com',nn='';
+if(!isip&&lb.length>=3){dom=lb.slice(1).join('.');nn=(lb[0].match(/\d+$/)||[''])[0]}else if(!isip&&lb.length==2)dom=hn;else if(tun){dom=tun.split('.').slice(1).join('.');nn=(tun.split('.')[0].match(/\d+$/)||[''])[0]}
+const ip=(D.ip&&D.ip.v4)||n.ip||'your server IP';
+const R=(a,b,c,e)=>`<div class="k">${a}</div><div>→ <b>${b}</b>${c}<br><small>${e}</small></div>`,G='<span class="dgc g">Grey</span>';
+const guide=`<div class="card dg" id="dgd"><div class="lab">${I('globe',15)}How to set up your server</div>
+<p class="note" style="margin-top:8px">Your server: <b>${X(ip)}</b> · Your domain: <b>${X(dom)}</b></p>
+<h4><span class="dgn">1</span>Buy a domain</h4><div class="dgb"><b>Hostinger</b> (or any shop) → buy <code>${X(dom)}</code></div>
+<h4><span class="dgn">2</span>Give it to Cloudflare</h4><div class="dgr"><div class="dgb"><b>Hostinger</b><br>Domain → Nameservers</div><span class="dga">→</span><div class="dgb"><b>Cloudflare</b><br>paste its 2 nameservers</div></div><p class="note">Cloudflare (free) now runs your DNS. Wait until it says <b>Active</b>.</p>
+<h4><span class="dgn">3</span>Add the records (Cloudflare → DNS)</h4><div class="dgt">
+${R('A · vpn'+nn,X(ip),G,'Panel, SSH, SSL, Reality')}${R('A · cdn'+nn,X(ip),'<span class="dgc o">Orange</span>','V2Ray through the Cloudflare CDN')}${R('A · ns'+nn,X(ip),'<span class="dgc g">Grey · must</span>','The address of your DNS tunnels')}
+${R('NS · t'+nn,'ns'+nn+'.'+X(dom),'','SlowDNS (DNSTT)')}${R('NS · slip'+nn,'ns'+nn+'.'+X(dom),'','Slipstream')}${R('NS · vay'+nn,'ns'+nn+'.'+X(dom),'','VayDNS')}</div><p class="note">Add the NS lines only for the tunnels you turn on.</p>
+<h4><span class="dgn">4</span>How it reaches your server</h4>
+<div class="dgb"><b>Normal</b> (vpn)</div><div class="dgr"><div class="dgb">📱 Phone</div><span class="dga">→</span><div class="dgb">vpn${nn}.${X(dom)}</div><span class="dga">→</span><div class="dgb">🖥️ Server</div></div>
+<div class="dgb" style="margin-top:10px"><b>CDN</b> (cdn, orange)</div><div class="dgr"><div class="dgb">📱 Phone</div><span class="dga">→</span><div class="dgb">☁️ Cloudflare<br><small>hides your IP</small></div><span class="dga">→</span><div class="dgb">🖥️ Server</div></div>
+<div class="dgb" style="margin-top:10px"><b>DNS tunnel</b> (t / slip / vay)</div>
+<div class="dgb" style="margin-top:4px">📱 Phone asks <code>…t${nn}.${X(dom)}</code></div><div class="dgd">↓</div><div class="dgb">🌐 DNS resolver <b>8.8.8.8</b>: "who answers for t${nn}?"</div><div class="dgd">↓</div>
+<div class="dgb">☁️ Cloudflare: NS <b>t${nn} → ns${nn}.${X(dom)}</b></div><div class="dgd">↓</div><div class="dgb">A <b>ns${nn} → ${X(ip)}</b></div><div class="dgd">↓</div>
+<div class="dgb">🖥️ Server, UDP 53 → <b>t</b> SlowDNS · <b>slip</b> Slipstream · <b>vay</b> VayDNS</div>
+<h4><span class="dgn">5</span>More servers</h4><div class="dgt"><div class="k">Server 1</div><div>vpn · cdn · ns · t · slip · vay</div><div class="k">Server 2</div><div>vpn2 · cdn2 · ns2 · t2 · slip2 · vay2</div><div class="k">Server 3</div><div>vpn3 · cdn3 · ns3 · t3 · slip3 · vay3</div></div>
+<p class="note">Each number points to its own server: <b>t2 → ns2</b>, <b>slip3 → ns3</b>.</p>
+<h4><span class="dgn">6</span>Check</h4><div class="dgb"><code>dig vpn${nn}.${X(dom)}</code> → ${X(ip)}<br><code>dig t${nn}.${X(dom)} NS</code> → ns${nn}.${X(dom)}</div><p class="note">New records can take up to 1 hour. The panel's domain check also tests them.</p>
+<div class="dgw"><b>Common mistakes</b><br>• <b>ns</b> set to orange → DNS tunnels stop<br>• <b>t3 → ns</b> instead of <b>ns3</b> (wrong server)<br>• UDP 53 closed in the provider firewall</div></div>`;
+$('#pg').innerHTML=guide}
 function onl(){const L=D.online;if(!GEOV||Date.now()-GEOT>20000)geoGet().then(()=>{if(pg=='on')onl()});
 const UM={};(D.users||[]).forEach(u=>UM[u.name]=u);const tot={};let all=0,dn=0,upl=0;
 const R=L.map(x=>{const u=UM[x.name]||{},p=u.spd||[0,0],c=[];if(x.ssh)c.push(['SSH',x.ssh]);if(x.ips.length)c.push([x.kind=='dns'?'DNS':'V2Ray',x.ips.length]);if((x.ov||[]).length)c.push(['OpenVPN',x.ov.length]);if(x.hy)c.push(['Hysteria2',x.hy]);if(x.wg)c.push(['WireGuard',1]);
@@ -5417,7 +5542,7 @@ return {x,u,p,c,ips,cn,s:p[0]+p[1],ban:x.ips.some(i=>i.ban),over:x.dev&&cn>x.dev
 const mx=Math.max(1,...R.map(r=>r.s));
 $('#pg').innerHTML=geoMap()+`<div class="card mb"><div class="ct"><div class="lab">${I('wifi',15)}Online users</div><span class="m">${L.length} users · ${all} connections</span></div>
 ${all?`<div class="onsum"><span><b class="onsd">↓ ${fsp(dn)}</b> <b class="onsu">↑ ${fsp(upl)}</b></span>${Object.entries(tot).map(([k,n])=>`<span>${k} <b>${n}</b></span>`).join('')}</div>`:''}
-<details class="onnote"><summary>How online works</summary><p class="note">SSH shows open sessions (and anyone whose SSH data moved in the last 35 seconds). V2Ray and DNS users show while they use data (offline about 30 seconds after they stop). OpenVPN, UDP (Hysteria2) and WireGuard show connected devices. Kick disconnects the user and blocks their current Xray IPs for 1 minute. An IP shared with another user (common on mobile data) is never blocked.</p></details></div>
+<p class="note onnote">SSH shows open sessions (and anyone whose SSH data moved in the last 35 seconds). V2Ray and DNS users show while they use data (offline about 30 seconds after they stop). OpenVPN, UDP (Hysteria2) and WireGuard show connected devices. Kick disconnects the user and blocks their current Xray IPs for 1 minute. An IP shared with another user (common on mobile data) is never blocked.</p></div>
 ${L.length?`<div class="ongr">${R.sort((a,b)=>b.s-a.s).map(r=>{const x=r.x,n=X(x.name),idle=!r.s,g=r.ips.length?gloc(r.ips[0]):null,loc=r.ips.length?(glab(g)||'locating…')+(r.ips.length>1?' +'+(r.ips.length-1):''):(x.sips||[]).includes('SSL')?'via SSL / SlowDNS (IP hidden)':x.kind=='dns'&&x.ips.length?'via DNS tunnel (IP hidden)':x.hy?'UDP':'—';
 return `<div class="onc${idle?' idle':''}" data-open="${n}"><div class="onh"><div class="av" style="background:hsl(${hue(x.name)} 55% 52%)">${n[0].toUpperCase()}</div><div style="min-width:0"><b>${n}</b><span class="onk">${KN[x.kind]||x.kind}${r.over?' · <span class="bad">over limit</span>':''}${r.far?' · <span class="bad">⚠️ far apart</span>':''}${r.ban?' · <span class="bad">blocked</span>':''}</span></div><button class="onx" data-kick="${n}" title="Disconnect">Kick</button></div>
 <div class="ons"><span class="d">↓ ${fsp(r.p[1])}</span><span class="u">↑ ${fsp(r.p[0])}</span>${idle?'<span class="i">idle</span>':''}</div><div class="onb"><i style="width:${Math.max(2,r.s/mx*100)}%"></i></div>
@@ -5463,11 +5588,15 @@ return `<div class="card"><div class="ct"><div class="lab">Daily usage (30 days)
 <div class="uax"><span>${h[0][0].slice(5)}</span><span><b style="color:var(--a)">■</b> Upload <b style="color:var(--l2)">■</b> Download</span><span>Today</span></div></div>`}
 const OVP=()=>(D.h443&&D.h443.on?'443 / ':'')+(D.ports&&(D.ports.OVPN1_PORT||D.ports.OVPN2_PORT)?[D.ports.OVPN1_PORT||1194,D.ports.OVPN2_PORT||110].join(' / '):'1194 / 110');
 const DNSH=()=>`<div class="banner w" role="note">${I('net',17)}<div><b>DNS + V2Ray · Real domain needed.</b> DuckDNS does not work here. ${D.dns&&D.dns.ns?'Tunnel domain: <b>'+X(D.dns.ns)+'</b>.':'Set your tunnel domain in Settings → DNS first.'} It is slow (good for chat and browsing) and works where only DNS is open.</div></div>`;
-function sdnsCard(u,cbox){const o=u.sdns;
-const all=`SlowDNS (SSH over DNS)\nNameserver: ${o.ns}\nPublic key: ${o.pub}\nDNS resolver: 8.8.8.8\nSSH: ${o.ip}:${o.port}\nUsername: ${u.name}\nPassword: ${u.pw||'-'}\nHTTP Custom / HTTP Injector: SlowDNS (DNSTT)`;
-return `<div class="card"><div class="ct"><div class="lab">${I('net',15)}SlowDNS · SSH over DNS</div><button class="btn sm" data-cp="${cp(all)}">Copy all</button></div>
-<p class="note">For networks where only DNS works. In <b>HTTP Custom</b> or <b>HTTP Injector</b> pick <b>SlowDNS</b> (DNSTT), enter the nameserver and public key, DNS resolver <b>8.8.8.8</b> (or the SIM's DNS), then this SSH account. Slower than normal SSH.</p>
-<div class="kv"><span>Nameserver (NS)</span><b>${X(o.ns)}</b></div><div class="kv"><span>DNS resolver</span><b>8.8.8.8</b></div><div class="kv"><span>SSH</span><b>${X(o.ip)}:${o.port}</b></div>${cbox('Public key',o.pub)}</div>`}
+function sdnsCard(u,cbox){const o=u.sdns,T=o.tun;
+const one=t=>`${t.name}\nNameserver: ${t.ns}${t.pub?`\nPublic key: ${t.pub}`:''}\nDNS resolver: 8.8.8.8\nSSH: ${o.ip}:${o.port}\nApps: ${t.apps}${t.link?`\nSlipNet link: ${t.link}`:''}`;
+const all=`DNS tunnels (SSH over DNS)\nUsername: ${u.name}\nPassword: ${u.pw||'-'}\n\n`+T.map(one).join('\n\n');
+return `<div class="card"><div class="ct"><div class="lab">${I('net',15)}DNS tunnels · SSH over DNS</div><button class="btn sm" data-cp="${cp(all)}">Copy all</button></div>
+<p class="note">For networks where only DNS works. Fastest first. On the phone tap <b>Open in SlipNet</b> to import with one tap (<a href="https://github.com/anonvector/SlipNet/releases" target="_blank" rel="noopener">get SlipNet</a>). SlowDNS also works in <b>HTTP Custom</b> / <b>HTTP Injector</b> (pick SlowDNS, enter the nameserver and public key, resolver 8.8.8.8).</p>
+${T.map(t=>`<div class="dtn"><div class="dnth"><b>${X(t.name)}${t.sp=='Fastest'?' <span class="dntf">Fastest</span>':''}</b><small>${t.sp=='Fastest'?'':t.sp}</small></div>
+<div class="kv"><span>Nameserver (NS)</span><b>${X(t.ns)}</b></div><div class="kv"><span>DNS resolver</span><b>8.8.8.8</b></div><div class="kv"><span>SSH</span><b>${X(o.ip)}:${o.port}</b></div><div class="kv"><span>Apps</span><b style="white-space:normal;text-align:right">${X(t.apps)}</b></div>
+${t.pub?cbox('Public key',t.pub):''}
+<div class="ua" style="margin-top:8px">${t.link?`<a class="btn sm pri" href="${X(t.link)}">Open in SlipNet</a><button class="btn sm" data-cp="${cp(t.link)}">Copy SlipNet link</button>`:''}</div></div>`).join('')}</div>`}
 function dnsCard(u,cbox){const o=u.dns;if(!o.on)return `<div class="card"><div class="lab">${I('net',15)}DNS tunnel</div><p class="note bad">The DNS tunnel is not installed on this server yet. Run the installer again to add it.</p></div>`;
 const all=`DNS tunnel (DNSTT)\nNameserver: ${o.ns||'-'}\nPublic key: ${o.pub}\nDNS resolver: 8.8.8.8 (faster with DoH: https://dns.google/dns-query)\nHTTP Custom: SlowDNS, Type Auto\nV2Ray: ${(u.links[0]||{}).url||''}`;
 return `${o.ns?'':DNSH()}<div class="card"><div class="ct"><div class="lab">${I('net',15)}DNS tunnel + V2Ray</div><button class="btn sm" data-cp="${cp(all)}">Copy all</button></div>
@@ -5546,7 +5675,7 @@ $('#cxf').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)r
 try{const r=await api('api/csv-import',{csv:t});toast('Added '+r.added+' user(s)');$('#me').innerHTML=r.errors.length?'Skipped:<br>'+r.errors.map(X).join('<br>'):'';load()}catch(x){$('#me').textContent=x.message}}}
 let SH=null;
 function shareText(u){const p=u.ports,h=`${BR.brand||'ReXUI'} account\nUsername: ${u.name}\n`+(HS(u.kind)?`Password: ${u.pw||'-'}\n`:'')+`Expires: ${u.fdays?'starts on first connection ('+u.fdays+' days)':u.exp=='never'?'No expiry':u.exp}\nData: ${u.lim?u.lim+' GB':'Unlimited'}\nDevices: ${u.dev||'Unlimited'}\n`;
-return h+(!SUBK(u.kind)?`\nYour account page${u.kind=='ovpn'?' (download your .ovpn file here)':u.kind=='wg'?' (WireGuard QR and .conf file here)':''}:\n${u.sub}\n`:`\nSubscription link (v2rayNG / NekoBox / Hiddify):\n${u.sub}\n`)+(u.kind=='dns'&&u.dns?`\nDNS tunnel + V2Ray\nNameserver: ${u.dns.ns}\nPublic key: ${u.dns.pub}\nResolver: 1.1.1.1 / 8.8.8.8`:'')+(u.kind=='hy2'&&u.hy2?`\nHysteria2 (UDP)\nServer: ${u.addr}\nUDP port: ${u.hy2.port}${u.hy2.hop?'\nPort hopping: '+u.hy2.hop:''}\nPassword: ${u.pw}`:'')+(u.kind=='wg'&&u.wg?`\nWireGuard\nServer: ${u.addr}\nUDP port: ${u.wg.port}\nOpen your account page to scan the QR or download the .conf file.`:'')+(u.kind=='ovpn'&&u.ovpn?`\nOpenVPN\nServer: ${u.addr}\nTCP ports: ${u.ovpn.ports.join(', ')}\nHTTP proxy: ${u.addr}:${u.ovpn.proxy}`:'')+(!HS(u.kind)?'':`\nSSH\nHost: ${u.addr}\nSSH: ${p.SSH_PORT}  SSL: ${AP(u,'SSL_PORT')}\nWS: ${AP(u,'WS_PORT')}  WS TLS: ${AP(u,'WSTLS_PORT')}\nUDPGW: 127.0.0.1:${p.UDPGW_PORT}`)+(u.sdns?`\n\nSlowDNS (SSH over DNS)\nNameserver: ${u.sdns.ns}\nPublic key: ${u.sdns.pub}\nResolver: 8.8.8.8`:'')}
+return h+(!SUBK(u.kind)?`\nYour account page${u.kind=='ovpn'?' (download your .ovpn file here)':u.kind=='wg'?' (WireGuard QR and .conf file here)':''}:\n${u.sub}\n`:`\nSubscription link (v2rayNG / NekoBox / Hiddify):\n${u.sub}\n`)+(u.kind=='dns'&&u.dns?`\nDNS tunnel + V2Ray\nNameserver: ${u.dns.ns}\nPublic key: ${u.dns.pub}\nResolver: 1.1.1.1 / 8.8.8.8`:'')+(u.kind=='hy2'&&u.hy2?`\nHysteria2 (UDP)\nServer: ${u.addr}\nUDP port: ${u.hy2.port}${u.hy2.hop?'\nPort hopping: '+u.hy2.hop:''}\nPassword: ${u.pw}`:'')+(u.kind=='wg'&&u.wg?`\nWireGuard\nServer: ${u.addr}\nUDP port: ${u.wg.port}\nOpen your account page to scan the QR or download the .conf file.`:'')+(u.kind=='ovpn'&&u.ovpn?`\nOpenVPN\nServer: ${u.addr}\nTCP ports: ${u.ovpn.ports.join(', ')}\nHTTP proxy: ${u.addr}:${u.ovpn.proxy}`:'')+(!HS(u.kind)?'':`\nSSH\nHost: ${u.addr}\nSSH: ${p.SSH_PORT}  SSL: ${AP(u,'SSL_PORT')}\nWS: ${AP(u,'WS_PORT')}  WS TLS: ${AP(u,'WSTLS_PORT')}\nUDPGW: 127.0.0.1:${p.UDPGW_PORT}`)+(u.sdns?u.sdns.tun.map(t=>`\n\n${t.name} (SSH over DNS)\nNameserver: ${t.ns}${t.pub?`\nPublic key: ${t.pub}`:''}\nResolver: 8.8.8.8${t.link?`\nSlipNet: ${t.link}`:''}`).join(''):'')}
 function shareCard(u){const W=1080,P=64,cv=document.createElement('canvas');cv.width=W;cv.height=3000;const g=cv.getContext('2d'),ac=(AC[BR.accent]||AC.teal)[1],F='system-ui,-apple-system,"Segoe UI",Roboto,sans-serif',p=u.ports;
 const rr=(x,y,w,h,r,f)=>{g.beginPath();g.moveTo(x+r,y);g.arcTo(x+w,y,x+w,y+h,r);g.arcTo(x+w,y+h,x,y+h,r);g.arcTo(x,y+h,x,y,r);g.arcTo(x,y,x+w,y,r);g.closePath();g.fillStyle=f;g.fill()};
 const fit=(t,max,size,w)=>{let z=size;g.font=`${w} ${z}px ${F}`;while(g.measureText(t).width>max&&z>20){z-=2;g.font=`${w} ${z}px ${F}`}if(g.measureText(t).width>max){while(t.length>3&&g.measureText(t+'…').width>max)t=t.slice(0,-1);t+='…'}return t};
@@ -5560,7 +5689,7 @@ const M=RXQR.make(u.sub),n=M.length,qs=600,m=Math.floor(qs/(n+8)),qw=m*(n+8),qx=
 for(let r=0;r<n;r++)for(let c=0;c<n;c++)if(M[r][c])g.fillRect(qx+(c+4)*m,y+36+(r+4)*m,m,m);
 g.fillStyle='#e8ecf3';g.font=`700 32px ${F}`;g.textAlign='center';g.fillText(!SUBK(u.kind)?'Scan to open your account page':'Scan the subscription QR',W/2,y+qw+86);g.fillStyle='#8b94a5';g.font=`500 26px ${F}`;g.fillText(u.kind=='dns'?'Usage, expiry and DNS tunnel details':u.kind=='wg'?'Usage, expiry and your WireGuard QR':u.kind=='ovpn'?'Usage, expiry and your .ovpn file':u.kind=='ssh'?'Usage, expiry, SSH details and payloads':'v2rayNG · NekoBox · Hiddify → Add subscription',W/2,y+qw+124);g.textAlign='left';y+=qw+150+28;
 if(u.kind=='dns'&&u.dns)sec('DNS tunnel',[['Nameserver',u.dns.ns||'-'],['Resolver','1.1.1.1 / 8.8.8.8']]);
-if(u.sdns)sec('SlowDNS (SSH over DNS)',[['Nameserver',u.sdns.ns],['Resolver','8.8.8.8']]);
+if(u.sdns)sec('DNS tunnels (SSH over DNS)',[...u.sdns.tun.map(t=>[t.name,t.ns]),['Resolver','8.8.8.8']]);
 if(u.kind=='hy2'&&u.hy2)sec('Hysteria2 (UDP)',[['Server',u.addr],['UDP port',u.hy2.port],...(u.hy2.hop?[['Port hopping',u.hy2.hop]]:[]),['Password',u.pw]]);
 if(u.kind=='wg'&&u.wg)sec('WireGuard',[['Server',u.addr],['UDP port',u.wg.port]]);
 if(u.kind=='ovpn'&&u.ovpn)sec('OpenVPN',[['Server',u.addr],['TCP ports',u.ovpn.ports.join(', ')],['HTTP proxy',u.ovpn.proxy]]);
@@ -5855,12 +5984,19 @@ ${D.svc.filter(x=>x.unit=='rexui-hy2').map(x=>kv(x.name+' · '+x.port,x.st=='RUN
 <div class="card" id="wgsc"><div class="lab">${I('wg',15)}WireGuard</div>${d.wg?`<p class="note" style="margin-top:8px">WireGuard runs on UDP ${X(d.ports.WG_PORT||51820)}. Each WireGuard user has their own keys and address (10.66.x.x). Users scan the QR in the WireGuard app or import the .conf file.</p>
 ${D.svc.filter(x=>x.unit=='rexui-wg').map(x=>kv(x.name+' · '+x.port,x.st=='RUNNING'?'Running':x.st=='FAILED'?'Failed':'Idle')).join('')}${kv('WireGuard users',D.users.filter(u=>u.kind=='wg').length)}
 <p class="note">Allow UDP ${X(d.ports.WG_PORT||51820)} in your provider firewall. WireGuard needs the kernel module: most KVM servers have it, OpenVZ / LXC servers often do not.</p>`:`<p class="note bad" style="margin-top:8px">WireGuard is not installed on this server yet. Run the installer again (it keeps all users and settings) to add it.</p>`}</div>
-<form class="card" id="dnsf"><div class="lab">${I('net',15)}DNS tunnel (SlowDNS for SSH + V2Ray) · Real domain needed</div>${d.dns&&d.dns.on?`<p class="note" style="margin-top:8px">DuckDNS cannot do this. Buy a cheap domain (for example a .xyz) and add these records in its DNS panel:</p>
-<div class="kv"><span>A record</span><b>${X(d.dns.nsh||'ns.yourdomain.com')} → ${X(d.dns.ip)}</b></div><div class="kv"><span>NS record</span><b>${X(d.dns.ns||'t.yourdomain.com')} → ${X(d.dns.nsh||'ns.yourdomain.com')}</b></div>
-<label for="dnsn">Tunnel domain (the NS record name)</label><input id="dnsn" value="${X(d.dns.ns)}" placeholder="t.yourdomain.com" autocapitalize="none" spellcheck="false">
-<div class="kv" style="margin-top:8px"><span>Public key</span><b style="word-break:break-all;white-space:normal;text-align:right">${X(d.dns.pub||'-')}</b></div>
-${D.svc.filter(x=>x.unit=='rexui-dns').map(x=>kv('DNS tunnel · UDP 53',x.st=='RUNNING'?'Running':x.st=='FAILED'?'Failed':d.dns.ns?'Idle':'Off (no domain yet)')).join('')}
-<p class="note">Allow UDP 53 in your provider firewall. If the NS record was just added, wait up to an hour before testing.</p><div class="err" id="dnse"></div><button class="btn pri">Save</button>`:`<p class="note bad" style="margin-top:8px">The DNS tunnel is not installed on this server yet. Run the installer again (it keeps all users and settings) to add it.</p>`}</form>
+${(()=>{const n=d.dns||{},f=n.fd||{slip:{},vay:{}},any=n.on||f.slip.on||f.vay.on;
+const sv=u=>{const x=D.svc.find(x=>x.unit==u);return !x?'':x.st=='RUNNING'?'<b style="color:var(--g,#1f9d55)">● Running</b>':x.st=='FAILED'?'<b style="color:var(--r,#d33)">● Failed</b>':'<b>Starting…</b>'};
+const T=[['dnsn','SlowDNS (DNSTT)','Normal speed · SSH + V2Ray · HTTP Custom, HTTP Injector, SlipNet','t',n.on,n.ns,n.pub,n.nsh,'rexui-dns',''],
+ ['dnss','Slipstream (QUIC)','Fastest · SSH · SlipNet app','slip',f.slip.on,f.slip.ns,'',f.slip.nsh,'rexui-slip',f.slip.err],
+ ['dnsv','VayDNS (KCP)','Fast · SSH · SlipNet app','vay',f.vay.on,f.vay.ns,f.vay.pub,f.vay.nsh,'rexui-vay',f.vay.err]];
+const set=T.find(t=>t[5]),nsA=set?set[7]:'ns.yourdomain.com',dom=set?set[5].split('.').slice(1).join('.'):'yourdomain.com',ip=n.ip||'your server IP',nn=(nsA.split('.')[0].match(/\d+$/)||[''])[0];
+const form=`<form class="card" id="dnsf"><div class="lab">${I('net',15)}DNS tunnels · SSH + V2Ray over DNS · Real domain needed</div>${any?`<p class="note" style="margin-top:8px">For networks where only DNS works. Turn a tunnel on, give it its own domain and add its NS record. All tunnels share UDP 53. DuckDNS cannot do this. <a href="#" id="dgo">How to set up your server and domain</a></p>
+<div class="kv"><span>A record (grey cloud)</span><b>${X(nsA)} → ${X(ip)}</b></div>
+${T.map(([id,nm,ds,ph,on,ns,pub,nsh,un,er])=>`<div class="dtn"><label class="ck" style="margin:0;justify-content:space-between;align-items:flex-start"><span><b>${nm}</b><br><small style="color:var(--m);font-weight:400">${ds}</small></span><input type="checkbox" class="dtk" data-t="${id}" ${ns?'checked':''} ${on?'':'disabled'}></label>
+${on?`<div id="${id}-b" ${ns?'':'hidden'}><label for="${id}">Tunnel domain (the NS record name)</label><input id="${id}" value="${X(ns)}" placeholder="${ph}${nn}.${X(dom)}" autocapitalize="none" spellcheck="false">
+<div class="kv"><span>NS record</span><b>${X((ns||ph+nn+'.'+dom).split('.')[0])} → ${X(nsh||nsA)}</b></div>${pub?`<div class="kv"><span>Public key</span><b style="word-break:break-all;white-space:normal;text-align:right;font-size:12px">${X(pub)}</b></div>`:''}${ns?`<div class="kv"><span>Status · UDP 53</span>${sv(un)}</div>`:''}${er?`<p class="note bad">${X(er)}</p>`:''}</div>`:`<p class="note bad" style="margin:6px 0 0">Not installed on this server yet. Run the installer again (it keeps all users and settings) to add it.</p>`}</div>`).join('')}
+<p class="note">Allow UDP 53 in your provider firewall. A new NS record can take up to an hour to work.</p><div class="err" id="dnse"></div><button class="btn pri">Save</button>`:`<p class="note bad" style="margin-top:8px">The DNS tunnels are not installed on this server yet. Run the installer again (it keeps all users and settings) to add them.</p>`}</form>`;
+return form})()}
 <form class="card" id="ovsf"><div class="lab">${I('vpn',15)}OpenVPN</div>${d.ov?`<p class="note" style="margin-top:8px">OpenVPN runs on TCP ${X(OVP())}. The HTTP proxy (Squid) on port ${X(d.ports.SQUID_PORT||3128)} only lets apps reach these OpenVPN ports on this server. Each user has their own certificate inside their .ovpn file.</p>
 ${D.svc.filter(x=>x.unit.startsWith('rexui-ovpn')||x.unit=='squid').map(x=>kv(x.name+(x.port?' · '+x.port:''),x.st=='RUNNING'?'Running':x.st=='NOT INSTALLED'?'Not installed':x.st=='FAILED'?'Failed':'Idle')).join('')}
 <label for="ovdh">Default Host header (bug host) for new .ovpn files</label><input id="ovdh" value="${X(s.ovhost)}" placeholder="example: m.facebook.com" autocapitalize="none" spellcheck="false">
@@ -6028,7 +6164,10 @@ try{const r=await api('api/cert',{crt:$('#cc').value,key:$('#ck').value});const 
 setTimeout(()=>location.href=`https://${dm||location.hostname}:${location.port}${location.pathname}`,6000)}catch(x){$('#ce').textContent=x.message}b.disabled=false;t.textContent='Save certificate'};
 $('#jsf').onsubmit=async e=>{e.preventDefault();const b=e.target.querySelector('.pri');b.disabled=true;try{await api('api/jsub-set',{jsub:$('#jsu').checked,jfrag:$('#jsfr').checked,jnoise:$('#jsn').checked,jpk:$('#jpk').value,jlen:$('#jln').value,jint:$('#jin').value});$('#jse').textContent='';toast('Saved');await load()}catch(x){$('#jse').textContent=x.message}b.disabled=false};
 if($('#hybw'))$('#hysc').onsubmit=async e=>{e.preventDefault();const b=e.target.querySelector('.pri');b.disabled=true;try{await api('api/hy-set',{hy_bw:$('#hybw').value});$('#hyse').textContent='';toast('Saved');await load()}catch(x){$('#hyse').textContent=x.message}b.disabled=false};
-if($('#dnsn'))$('#dnsf').onsubmit=async e=>{e.preventDefault();const b=e.target.querySelector('.pri');b.disabled=true;try{await api('api/dns-set',{dns_ns:$('#dnsn').value});$('#dnse').textContent='';toast('Saved');await load();st()}catch(x){$('#dnse').textContent=x.message}b.disabled=false};
+document.querySelectorAll('.dtk').forEach(c=>c.onchange=()=>{const b=$('#'+c.dataset.t+'-b');if(b){b.hidden=!c.checked;if(c.checked)$('#'+c.dataset.t).focus()}});
+if($('#dgo'))$('#dgo').onclick=e=>{e.preventDefault();go('gd')};
+if($('#dnsf .pri'))$('#dnsf').onsubmit=async e=>{e.preventDefault();const b=e.target.querySelector('.pri');b.disabled=true;const v=id=>{const c=document.querySelector(`.dtk[data-t="${id}"]`),x=$('#'+id);return x?(c&&c.checked?x.value.trim():''):undefined};
+const q={};[['dns_ns','dnsn'],['slip_ns','dnss'],['vay_ns','dnsv']].forEach(([k,id])=>{const x=v(id);if(x!==undefined)q[k]=x});try{await api('api/dns-set',q);$('#dnse').textContent='';toast('Saved');await load();st()}catch(x){$('#dnse').textContent=x.message}b.disabled=false};
 if($('#ovdh'))$('#ovsf').onsubmit=async e=>{e.preventDefault();const b=e.target.querySelector('.pri');b.disabled=true;try{await api('api/ovpn-set',{ovhost:$('#ovdh').value});$('#ovse').textContent='';toast('Saved');await load()}catch(x){$('#ovse').textContent=x.message}b.disabled=false};
 $('#xf').onsubmit=async e=>{e.preventDefault();const b=e.target.querySelector('.pri');b.disabled=true;try{await api('api/settings',{addr:$('#xa').value,sni:$('#xs2').value,host:$('#xh').value,path:$('#xp').value,rsni:$('#xr').value});$('#xe').textContent='';toast('Saved. Users need to refresh their subscription.');await load();st()}catch(x){$('#xe').textContent=x.message}b.disabled=false};
 $('#rw').value=s.warp;let APA=s.accent;
@@ -6176,6 +6315,7 @@ body{background:var(--bg);color:var(--t);font:15px/1.5 system-ui,-apple-system,"
 .cb{padding:12px 0;border-bottom:1px solid var(--l)}.cb:last-child{border:0;padding-bottom:0}
 .cbh{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px}.cbh small{font-size:12px;font-weight:700;color:var(--m);text-transform:uppercase;letter-spacing:.4px}
 .code{display:block;width:100%;text-align:left;font:12.5px/1.5 ui-monospace,Menlo,Consolas,monospace;color:var(--t);background:var(--c2);border:1px solid var(--l);border-radius:8px;padding:10px 12px;white-space:pre-wrap;word-break:break-all;cursor:copy}
+.dtn{border:1px solid var(--l);border-radius:10px;padding:8px 12px 10px;margin-top:10px}.dnth{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:2px 0 4px}.dnth>small{color:var(--m,#8b94a5)}.dntf{background:var(--a);color:#fff;border-radius:6px;padding:1px 6px;font-size:11px;font-weight:600;margin-left:4px}a.btn{text-decoration:none;display:inline-block}.btn.pri{background:var(--a);color:#fff;border-color:var(--a)}
 .btn{font:inherit;font-size:13px;color:var(--t);background:var(--c);border:1px solid var(--l);border-radius:8px;padding:6px 12px;cursor:pointer}.btn:hover{border-color:var(--a);color:var(--a)}
 button:focus-visible{outline:2px solid var(--a);outline-offset:2px}
 .qr{background:#fff;border-radius:12px;padding:10px;display:flex;justify-content:center;margin-top:12px}.qr svg{width:100%;height:auto;max-width:260px}
@@ -6223,7 +6363,7 @@ ${U.kind=="v2ray"||U.kind=="both"||U.kind=="hy2"?`<div class="card"><div class="
 <div class="card"><div class="lab">Configs</div><p class="note">Or add one config at a time. Tap to copy, or show the QR.</p>${U.links.map(l=>cbox(l.name+(l.alt?' · port '+(l.url.match(/:(\d+)\?/)||[])[1]+' (or '+l.alt+')':''),l.url)+(l.name=='VLESS XHTTP (no TLS)'&&!U.plaindomain?'<p class="note bad">This one may not work in new apps without a domain.</p>':'')).join('')}</div>`:""}
 ${U.kind=="dns"&&U.dns?`<div class="card"><div class="lab">DNS tunnel + V2Ray</div><p class="note">Use a DNS tunnel app (DNSTT / SlowDNS with V2Ray). Enter the nameserver and public key, pick a DNS resolver, then add the V2Ray config. It is slow, but works where only DNS is open.</p>
 ${row('Nameserver (NS)',U.dns.ns||'Ask your provider')}${row('DNS resolver','8.8.8.8')}${row('Faster (DoH)','https://dns.google/dns-query')}${row('HTTP Custom','SlowDNS · Type Auto')}${cbox('Public key',U.dns.pub,false)}${U.links.map(l=>cbox(l.name,l.url)).join("")}</div>`:""}
-${U.sdns?`<div class="card"><div class="lab">SlowDNS · SSH over DNS</div><p class="note">For networks where only DNS works. In HTTP Custom or HTTP Injector pick SlowDNS (DNSTT), enter the nameserver and public key, DNS resolver 8.8.8.8, then your SSH username and password. Slower than normal SSH.</p>${row('Nameserver (NS)',U.sdns.ns)}${row('DNS resolver','8.8.8.8')}${row('SSH',U.sdns.ip+':'+U.sdns.port)}${cbox('Public key',U.sdns.pub,false)}</div>`:""}
+${U.sdns?`<div class="card"><div class="lab">DNS tunnels · SSH over DNS</div><p class="note">For networks where only DNS works. Fastest first. Tap <b>Open in SlipNet</b> to import with one tap (<a href="https://github.com/anonvector/SlipNet/releases" target="_blank" rel="noopener">get SlipNet</a>). SlowDNS also works in HTTP Custom / HTTP Injector: pick SlowDNS (DNSTT), enter the nameserver and public key, DNS resolver 8.8.8.8, then your SSH username and password.</p>${U.sdns.tun.map(t=>`<div class="dtn"><div class="dnth"><b>${X(t.name)}${t.sp=='Fastest'?' <span class="dntf">Fastest</span>':''}</b><small>${t.sp=='Fastest'?'':X(t.sp)}</small></div>${row('Nameserver (NS)',t.ns)}${row('DNS resolver','8.8.8.8')}${row('SSH',U.sdns.ip+':'+U.sdns.port)}${row('Apps',t.apps)}${t.pub?cbox('Public key',t.pub,false):''}${t.link?`<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><a class="btn pri" href="${X(t.link)}">Open in SlipNet</a><button class="btn" data-cp="${cp(t.link)}">Copy SlipNet link</button></div>`:''}</div>`).join('')}</div>`:""}
 ${U.kind=="ovpn"&&U.ovpn?`<div class="card"><div class="lab">OpenVPN</div><p class="note">Download your .ovpn file and import it in OpenVPN Connect, HTTP Custom or HTTP Injector. With the HTTP proxy on, the app connects through port ${U.ovpn.proxy} and sends the Host you type here.</p>
 <form id="ovf" class="pwf"><label for="ovp">Port</label><select id="ovp">${U.ovpn.ports.map(x=>`<option value="${x}">TCP ${x}</option>`).join("")}</select>
 <label for="ovh">Host (bug host, optional)</label><input id="ovh" type="text" value="${X(U.ovpn.host)}" placeholder="example: m.facebook.com" autocapitalize="none" spellcheck="false">
@@ -6329,6 +6469,22 @@ WantedBy=multi-user.target
 S
 mkdir -p /etc/systemd/system/squid.service.d
 printf '[Service]\nLimitNOFILE=65535\n' > /etc/systemd/system/squid.service.d/rexui.conf
+for t in slip:Slipstream vay:VayDNS; do
+cat > /etc/systemd/system/rexui-${t%%:*}.service <<S
+[Unit]
+Description=ReXUI DNS tunnel (${t#*:})
+After=network-online.target
+Wants=network-online.target
+[Service]
+Type=simple
+ExecStart=/bin/sh /etc/tunnel/${t%%:*}/run.sh
+Restart=on-failure
+RestartSec=3
+LimitNOFILE=65535
+[Install]
+WantedBy=multi-user.target
+S
+done
 cat > /etc/systemd/system/rexui-dns.service <<'S'
 [Unit]
 Description=ReXUI DNS tunnel (dnstt)
@@ -6485,7 +6641,7 @@ hr(){ echo -e "${D}  ───────────────────�
 info(){
   . $CF; local U H
   U=$(url)
-  echo -e "${W}  ReXUI v2.0.3 · Current Settings${N}"; hr
+  echo -e "${W}  ReXUI v2.0.4 · Current Settings${N}"; hr
   kv "Panel user" "$(python3 $PY user) ${D}(hash only, option 4 sets a new one)${N}"
   kv "Panel port" "$PANEL_PORT"
   kv "Web path" "/$WEB_PATH/"
@@ -6496,7 +6652,9 @@ info(){
   [ -f /etc/tunnel/h443.on ] && kv "HAProxy" "$(on haproxy)"
   [ -x /usr/local/bin/hysteria ] && kv "Hysteria2" "$(on rexui-hy2)"
   command -v wg >/dev/null && kv "WireGuard" "$(on rexui-wg)"
-  [ -x /usr/local/bin/dnstt-server ] && kv "DNS tunnel" "$(on rexui-dns)"
+  [ -x /usr/local/bin/dnstt-server ] && kv "SlowDNS" "$(on rexui-dns)"
+  [ -x /usr/local/bin/slipstream-server ] && kv "Slipstream" "$(on rexui-slip)"
+  [ -x /usr/local/bin/vaydns-server ] && kv "VayDNS" "$(on rexui-vay)"
   [ -f /etc/systemd/system/rexui-ovpn@.service ] && { kv "OpenVPN" "$(on rexui-ovpn@rx1194)"; kv "Squid" "$(on squid)"; }
   local RR; RR=$(timeout 4 bash -c "exec 3<>/dev/tcp/127.0.0.1/$WS_PORT; printf 'GET / HTTP/1.1\\r\\nHost: x\\r\\nUpgrade: websocket\\r\\n\\r\\n' >&3; head -c 12 <&3" 2>/dev/null)
   if [ "$RR" = "HTTP/1.1 101" ]; then kv "SSH WS test" "${G}OK${N} ${D}(if phones fail, open $WS_PORT in your provider firewall)${N}"; else kv "SSH WS test" "${Y}FAILED${N} ${D}(try option 8)${N}"; fi
@@ -6520,10 +6678,10 @@ sslVersionMin = TLSv1.2
 socket = l:TCP_NODELAY=1
 socket = r:TCP_NODELAY=1
 [ssh-ssl]
-accept = $( [ -f /etc/tunnel/h443.on ] && [ "$SSL_PORT" = 443 ] && echo 127.0.0.1:10443 || echo $SSL_PORT )
+accept = $( [ -f /etc/tunnel/h443.on ] && [ "$SSL_PORT" = 443 ] && echo 127.0.0.1:10443 || echo $([ -f /proc/net/if_inet6 ] && echo :::)$SSL_PORT )
 connect = 127.0.0.1:$SSH_PORT
 [ssh-ws-tls]
-accept = $WSTLS_PORT
+accept = $([ -f /proc/net/if_inet6 ] && echo :::)$WSTLS_PORT
 connect = 127.0.0.1:$WS_PORT
 S
   sed -i "s|^ExecStart=.*|ExecStart=/usr/bin/python3 /usr/local/bin/ws-ssh.py $WS_PORT $SSH_PORT|" /etc/systemd/system/ws-ssh.service
@@ -6583,14 +6741,14 @@ srv(){
 
 ===== SERVICE RESTART =====
 1) All   2) SSH   3) stunnel4 (SSL + WS TLS)   4) SSH WS
-5) UDPGW   6) Xray   7) Panel   8) Fail2ban   9) OpenVPN + HTTP proxy   10) Hysteria2   11) DNS tunnel   12) WireGuard   0) Back
+5) UDPGW   6) Xray   7) Panel   8) Fail2ban   9) OpenVPN + HTTP proxy   10) Hysteria2   11) DNS tunnels   12) WireGuard   0) Back
 T
   read -rp "Option: " o
   case $o in
-    1) systemctl restart ssh 2>/dev/null || systemctl restart sshd; systemctl restart stunnel4 ws-ssh badudp xray tunnel-panel fail2ban; systemctl restart 'rexui-ovpn@*' squid rexui-hy2 2>/dev/null; command -v wg >/dev/null && systemctl restart rexui-wg 2>/dev/null; systemctl is-enabled --quiet rexui-dns 2>/dev/null && systemctl restart rexui-dns;;
+    1) systemctl restart ssh 2>/dev/null || systemctl restart sshd; systemctl restart stunnel4 ws-ssh badudp xray tunnel-panel fail2ban; systemctl restart 'rexui-ovpn@*' squid rexui-hy2 2>/dev/null; command -v wg >/dev/null && systemctl restart rexui-wg 2>/dev/null; for s in rexui-dns rexui-slip rexui-vay; do systemctl is-enabled --quiet $s 2>/dev/null && systemctl restart $s; done;;
     2) systemctl restart ssh 2>/dev/null || systemctl restart sshd;;
     3) systemctl restart stunnel4;; 4) systemctl restart ws-ssh;; 5) systemctl restart badudp;;
-    6) systemctl restart xray;; 7) systemctl restart tunnel-panel;; 8) systemctl restart fail2ban;; 9) systemctl restart 'rexui-ovpn@*' squid;; 10) systemctl restart rexui-hy2;; 11) systemctl restart rexui-dns;; 12) systemctl restart rexui-wg;;
+    6) systemctl restart xray;; 7) systemctl restart tunnel-panel;; 8) systemctl restart fail2ban;; 9) systemctl restart 'rexui-ovpn@*' squid;; 10) systemctl restart rexui-hy2;; 11) for s in rexui-dns rexui-slip rexui-vay; do systemctl is-enabled --quiet $s 2>/dev/null && systemctl restart $s; done;; 12) systemctl restart rexui-wg;;
     *) BACK=1; return;;
   esac
   echo -e "${G}Restarted${N}"
@@ -6738,11 +6896,11 @@ uninst(){
   python3 $PY backup "$f" >/dev/null 2>&1 && chmod 600 "$f" && echo "A final backup was saved to $f"
   systemctl disable --now tunnel-panel xray ws-ssh badudp stunnel4 >/dev/null 2>&1
   for u in $(systemctl list-units --all --plain --no-legend 'rexui-ovpn@*' 2>/dev/null | awk '{print $1}') rexui-ovpn@rx1194 rexui-ovpn@rx110; do systemctl disable --now "$u" >/dev/null 2>&1; done
-  systemctl disable --now rexui-hy2 rexui-wg rexui-dns >/dev/null 2>&1
+  systemctl disable --now rexui-hy2 rexui-wg rexui-dns rexui-slip rexui-vay >/dev/null 2>&1
   if [ -f /etc/tunnel/h443.on ]; then systemctl disable --now haproxy >/dev/null 2>&1; [ -f /etc/haproxy/haproxy.cfg.orig ] && mv -f /etc/haproxy/haproxy.cfg.orig /etc/haproxy/haproxy.cfg; rm -f /etc/haproxy/rexui.pem; fi
   python3 $PY purge 2>/dev/null
   if [ -f /etc/squid/squid.conf.orig ]; then mv -f /etc/squid/squid.conf.orig /etc/squid/squid.conf; systemctl disable --now squid >/dev/null 2>&1; fi
-  rm -f /etc/systemd/system/rexui-ovpn@.service /etc/systemd/system/rexui-hy2.service /usr/local/bin/hysteria /etc/systemd/system/rexui-tuic.service /usr/local/bin/tuic-server /etc/systemd/system/rexui-wg.service /etc/sysctl.d/99-rexui-wg.conf /etc/systemd/system/rexui-dns.service /usr/local/bin/dnstt-server /etc/sysctl.d/99-rexui-ovpn.conf /etc/sysctl.d/99-zz-rexui-perf.conf
+  rm -f /etc/systemd/system/rexui-ovpn@.service /etc/systemd/system/rexui-hy2.service /usr/local/bin/hysteria /etc/systemd/system/rexui-tuic.service /usr/local/bin/tuic-server /etc/systemd/system/rexui-wg.service /etc/sysctl.d/99-rexui-wg.conf /etc/systemd/system/rexui-dns.service /usr/local/bin/dnstt-server /etc/systemd/system/rexui-slip.service /etc/systemd/system/rexui-vay.service /usr/local/bin/slipstream-server /usr/local/bin/vaydns-server /usr/local/lib/rexui/dnstt-rxd1 /etc/sysctl.d/99-rexui-ovpn.conf /etc/sysctl.d/99-zz-rexui-perf.conf
   rm -f /etc/systemd/system/{tunnel-panel,xray,ws-ssh,badudp}.service /etc/stunnel/stunnel.conf /etc/cron.d/tunnel-expire
   rm -f /etc/cron.d/rexui-reboot; rm -rf /opt/tunnel-panel /usr/local/etc/xray /usr/local/bin/xray /usr/local/bin/ws-ssh.py /usr/local/bin/badvpn-udpgw /usr/local/bin/geoip.dat /usr/local/bin/geosite.dat /etc/tunnel /etc/tunnel-users /var/log/xray $LIB
   systemctl daemon-reload
@@ -6795,7 +6953,7 @@ ms(){ echo -e "${B}├───────────────────�
 while true; do
   clear
   echo -e "${B}╔══════════════════════════════════════════════════╗${N}"
-  printf "${B}║${N}  ${W}%-30s${N}${D}%18s${N}${B}║${N}\n" "ReXUI Panel Management Script" "v2.0.3 "
+  printf "${B}║${N}  ${W}%-30s${N}${D}%18s${N}${B}║${N}\n" "ReXUI Panel Management Script" "v2.0.4 "
   echo -e "${B}╚══════════════════════════════════════════════════╝${N}"
   echo -e "${B}┌──────────────────────────────────────────────────┐${N}"
   mi 0 "Exit Script"; ms
@@ -6847,9 +7005,9 @@ if command -v wg >/dev/null; then
   systemctl enable rexui-wg >/dev/null 2>&1 || true
   systemctl restart rexui-wg || echo "WARNING: WireGuard did not start, see: journalctl -u rexui-wg"
 fi
-[ -x /usr/local/bin/dnstt-server ] && { python3 /opt/tunnel-panel/panel.py dns-setup || true; }
+python3 /opt/tunnel-panel/panel.py dns-setup || true
 systemctl restart badudp ws-ssh stunnel4 tunnel-panel
-systemctl is-enabled --quiet rexui-dns 2>/dev/null && systemctl restart rexui-dns   # load the new run.sh (upstream) after an update
+for s in rexui-dns rexui-slip rexui-vay; do systemctl is-enabled --quiet $s 2>/dev/null && systemctl restart $s; done   # load the new run.sh after an update
 if command -v ufw >/dev/null && ufw status | grep -q "Status: active"; then
   for p in $SSH_PORT $SSL_PORT $WS_PORT $WSTLS_PORT $PANEL_PORT $OVPN1_PORT $OVPN2_PORT $SQUID_PORT 80; do ufw allow $p/tcp >/dev/null; done
   ufw allow $HY_PORT/udp >/dev/null; ufw allow $WG_PORT/udp >/dev/null; ufw allow 53/udp >/dev/null; if [[ $HY_HOP =~ ^[0-9]+-[0-9]+$ ]]; then ufw allow ${HY_HOP/-/:}/udp >/dev/null; fi
@@ -6860,7 +7018,7 @@ R=$(timeout 4 bash -c "exec 3<>/dev/tcp/127.0.0.1/$WS_PORT; printf 'GET / HTTP/1
 PH=$(curl -4 -s --max-time 5 ifconfig.me || hostname -I | awk '{print $1}')
 if [ -f /etc/tunnel/cert/info ]; then NAME=; . /etc/tunnel/cert/info; [[ $NAME =~ [a-z] && $NAME != \** ]] && PH=$NAME; fi
 echo -e "\n\033[1;32m==============================\033[0m"
-for s in ssh stunnel4 ws-ssh badudp xray fail2ban tunnel-panel rexui-ovpn@rx1194 rexui-ovpn@rx110 squid rexui-hy2 rexui-wg rexui-dns; do
+for s in ssh stunnel4 ws-ssh badudp xray fail2ban tunnel-panel rexui-ovpn@rx1194 rexui-ovpn@rx110 squid rexui-hy2 rexui-wg rexui-dns rexui-slip rexui-vay; do
   x=$(systemctl is-active $s 2>/dev/null || true); [ $s = ssh ] && [ "$x" != active ] && x=$(systemctl is-active sshd 2>/dev/null || true); printf "%-18s: %s\n" $s "$x"
 done
 echo "SSH $SSH_PORT | SSL $SSL_PORT | WS $WS_PORT | WS TLS $WSTLS_PORT | UDPGW 127.0.0.1:$UDPGW_PORT"

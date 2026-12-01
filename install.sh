@@ -1,5 +1,5 @@
 #!/bin/bash
-# ReXUI v2.0.4 installer
+# ReXUI v2.0.5 installer
 # Self-hosted SSH + Xray panel: SSH, SSL, SSH WebSocket (+TLS), UDPGW, Xray (VLESS XHTTP TLS / TCP TLS / Reality / XHTTP, Trojan), OpenVPN (TCP + HTTP proxy), Hysteria2 (UDP), WireGuard, DNS tunnel (dnstt) + V2Ray,
 # web panel with users, subscriptions, data and device limits, Telegram alerts, backups, 2FA, and a terminal menu.
 # Run as root on Ubuntu or Debian:  bash install.sh   (running it again updates ReXUI and keeps users and settings)
@@ -431,6 +431,17 @@ fdl(){ # name sha256-amd64 sha256-arm64: download, check the fingerprint, then s
 }
 fdl slipstream-server d0254a986e7841cc1555fec459db6df562dd24c1186af6656c20a4a90d9e11ef 2f9effd90f8bd73e07ac100ad0362573d91476731fe8223909da454272e15bb3
 fdl vaydns-server 9a6efbd0764ea1f9da199b1b16eb6f536c2a53700d4d5255bd8ea20203737b7e ed96fc18d71bb14933d4847770d4e4bf1fe6c9d7eefcfff72aa8875040bbb7db
+echo "Speedtest by Ookla (for the panel's Speed test page)"
+OK_=/usr/local/lib/tunnel/ookla
+if [ -x $OK_/speedtest ]; then echo "Speedtest is installed"
+else
+  case $(uname -m) in x86_64) OA=x86_64;; aarch64|arm64) OA=aarch64;; armv7l|armv6l) OA=armhf;; i686|i386) OA=i386;; *) OA=;; esac
+  OT=$(mktemp -d)
+  if [ -n "$OA" ] && curl -fsSL --max-time 90 -o $OT/s.tgz "https://install.speedtest.net/app/cli/ookla-speedtest-1.2.0-linux-$OA.tgz" && tar -xzf $OT/s.tgz -C $OT speedtest 2>/dev/null && [ -s $OT/speedtest ]; then
+    mkdir -p $OK_ && install -m 755 $OT/speedtest $OK_/speedtest && echo "Speedtest installed"
+  else echo "Speedtest could not be downloaded now, the panel tries again when you run a test"; fi
+  rm -rf $OT
+fi
 [ -x /usr/local/bin/slipstream-server ] && ! /usr/local/bin/slipstream-server --help >/dev/null 2>&1 && echo "WARNING: slipstream-server cannot run on this system (missing library?): $(/usr/local/bin/slipstream-server --help 2>&1 | head -1)" || true
 
 step 9 "Web panel"
@@ -1760,7 +1771,7 @@ def ib_api(a,d):
             if 0<=j<len(L): L[i],L[j]=L[j],L[i]; ib_save(L)
             res={'ok':1}
         else: raise Err('Unknown action')
-    r=xray_apply(force=True)
+    r=xray_apply(force=True,later=True)   # answer first, then restart Xray (else the phone loses the reply: "Failed to fetch")
     if r: raise Err('Saved, but Xray did not accept the new settings: '+r)
     bans_apply(True)
     if h_on(): threading.Thread(target=h_sync,daemon=True).start()   # paths of inbounds may have changed (443 mode routes)
@@ -1919,7 +1930,14 @@ def xstats():
             except ValueError: v=0
             d.setdefault(p[1],{'up':0,'down':0})['up' if p[3]=='uplink' else 'down']+=v
     return d
-def xray_apply(force=False):
+REQ=threading.local(); XPEND=[False]
+def xray_restart_later(n):
+    """Restart Xray a moment after the panel has answered: the admin's own phone may be connected through Xray,
+    and a restart in the middle of the request cuts the reply ("Failed to fetch") although the change was saved."""
+    time.sleep(1.5)
+    with XLOCK:
+        XPEND[0]=False; collect(); run('systemctl','restart','xray'); log('xray config updated, active users:',n)
+def xray_apply(force=False,later=False):
     if not os.path.exists(XBIN): return
     with XLOCK:
         s=reality_keys(); act=[u for u in uload() if ustate(u)=='active' and hasx(u)]; cl=[{'id':u['uuid'],'email':u['name'],'level':0} for u in act]
@@ -2028,7 +2046,10 @@ def xray_apply(force=False):
             try: live=xray_live(XCUR[0],cfg,ch)
             except Exception as e: log('xray live update error:',repr(e))
         os.replace(tmp,XD+'/config.json')
-        if not live: collect(); run('systemctl','restart','xray'); log('xray config updated, active users:',len(cl))
+        if not live:
+            if later or getattr(REQ,'on',False):
+                if not XPEND[0]: XPEND[0]=True; threading.Thread(target=xray_restart_later,args=(len(cl),),daemon=True).start()
+            else: collect(); run('systemctl','restart','xray'); log('xray config updated, active users:',len(cl))
         XHASH[0]=h; XCUR[0]=cfg; XCUR[1]=ch
 
 # ---------- collect + enforce ----------
@@ -4191,6 +4212,100 @@ def speedtest():
         except Exception as e: o['err']=str(e)[:120]
         TOOLS['speed']=o
     threading.Thread(target=go,daemon=True).start(); return {'ok':1}
+# ---------- Speed test page: server speed (Speedtest by Ookla, full results) + your device <-> this server ----------
+OOKLA=os.environ.get('REXUI_OOKLA','/usr/local/lib/tunnel/ookla/speedtest'); OOKV='1.2.0'
+STF=T+'/speedtest.json'; SPT={'run':0}; STL=threading.Lock(); STSRV=[0,[]]
+def st_bin():
+    """Ookla's speedtest CLI (the same one the terminal menu uses); fetched once when missing."""
+    if os.access(OOKLA,os.X_OK): return OOKLA
+    a={'x86_64':'x86_64','aarch64':'aarch64','arm64':'aarch64','armv7l':'armhf','armv6l':'armhf','i686':'i386','i386':'i386'}.get(platform.machine())
+    if not a: raise Err('Speedtest by Ookla has no build for this CPU')
+    d=os.path.dirname(OOKLA); os.makedirs(d,exist_ok=True); t=d+'/s.tgz'
+    r=run('curl','-fsSL','--max-time','90','-o',t,'https://install.speedtest.net/app/cli/ookla-speedtest-%s-linux-%s.tgz'%(OOKV,a),t=100)
+    if r.returncode or run('tar','-xzf',t,'-C',d,'speedtest',t=30).returncode: raise Err('Could not download Speedtest by Ookla. Check that the server can reach install.speedtest.net')
+    os.remove(t); os.chmod(OOKLA,0o755); return OOKLA
+def st_env():
+    """Ookla's CLI crashes ("basic_string::_M_construct null not valid") when HOME is not set, as under systemd."""
+    e=dict(os.environ); e.setdefault('HOME','/root')
+    if not e.get('HOME'): e['HOME']='/root'
+    return e
+def st_hist():
+    try: h=json.loads(rd(STF) or '[]'); return h if isinstance(h,list) else []
+    except ValueError: return []
+def st_num(x,k,d=None):
+    try: return float((x or {}).get(k))
+    except (TypeError,ValueError): return d
+def st_pack(j):
+    """Ookla result -> what the page shows (speeds in Mbps, times in ms)."""
+    P,Dn,Up=j.get('ping') or {},j.get('download') or {},j.get('upload') or {}
+    sv,itf,rs=j.get('server') or {},j.get('interface') or {},j.get('result') or {}
+    mb=lambda x:round(st_num(x,'bandwidth',0)*8/1e6,2)
+    lat=lambda x:{k:st_num(x.get('latency') or {},k) for k in ('iqm','low','high','jitter')}
+    return {'t':int(time.time()),'eng':'ookla','down':mb(Dn),'up':mb(Up),'ping':st_num(P,'latency'),'jit':st_num(P,'jitter'),'plow':st_num(P,'low'),'phigh':st_num(P,'high'),
+            'dlat':lat(Dn),'ulat':lat(Up),'loss':st_num(j,'packetLoss'),'dbytes':int(st_num(Dn,'bytes',0)),'ubytes':int(st_num(Up,'bytes',0)),
+            'dms':int(st_num(Dn,'elapsed',0)),'ums':int(st_num(Up,'elapsed',0)),'isp':str(j.get('isp') or '')[:80],'ip':str(itf.get('externalIp') or '')[:64],
+            'sid':str(sv.get('id') or ''),'sname':str(sv.get('name') or '')[:80],'sloc':str(sv.get('location') or '')[:80],'scc':str(sv.get('country') or '')[:60],'shost':str(sv.get('host') or '')[:120],
+            'url':str(rs.get('url') or '') if str(rs.get('url') or '').startswith('https://www.speedtest.net/') else ''}
+def st_save(o):
+    with STL:
+        h=st_hist(); h.insert(0,o); wjson(STF,h[:20],0o600)
+def st_cf():
+    """No Ookla (download blocked or not for this CPU): the older Cloudflare test, fewer details."""
+    speedtest()
+    while TOOLS['speed'].get('run'): time.sleep(.5)
+    o=TOOLS['speed']
+    if o.get('err'): raise Err(o['err'])
+    return {'t':int(time.time()),'eng':'cloudflare','down':round((o.get('down') or 0)*8/1e6,2),'up':round((o.get('up') or 0)*8/1e6,2),'ping':o.get('ping'),'sname':'Cloudflare','sloc':'nearest data centre'}
+def st_run(d):
+    with STL:
+        if SPT.get('run'): raise Err('A speed test is already running')
+        SPT.clear(); SPT.update(run=1,phase='start',prog=0,live=0,t=int(time.time()))
+    sid=re.sub(r'\D','',str(d.get('server') or ''))[:10]
+    def go():
+        res=None; err=''
+        try:
+            try: b=st_bin()
+            except Err as e:
+                SPT.update(phase='cloudflare',note=str(e)); res=st_cf(); raise StopIteration
+            cmd=[b,'--accept-license','--accept-gdpr','-f','jsonl','-p','yes']+(['-s',sid] if sid else [])
+            p=sp.Popen(cmd,stdout=sp.PIPE,stderr=sp.STDOUT,text=True,env=st_env()); SPT['pid']=p.pid; st=time.time()
+            for ln in p.stdout:
+                if time.time()-st>180: p.kill(); err='The test took too long'; break
+                try: j=json.loads(ln)
+                except ValueError:
+                    if ln.strip(): err=ln.strip()[-160:]
+                    continue
+                ty=j.get('type')
+                if ty=='testStart':
+                    sv=j.get('server') or {}; SPT.update(phase='ping',sname=sv.get('name',''),sloc=sv.get('location',''),isp=j.get('isp',''))
+                elif ty in ('ping','download','upload'):
+                    x=j.get(ty) or {}; SPT.update(phase=ty,prog=round(st_num(x,'progress',0),3),
+                                                 live=st_num(x,'latency',0) if ty=='ping' else round(st_num(x,'bandwidth',0)*8/1e6,2))
+                elif ty=='result': res=st_pack(j)
+                elif ty=='log' and str(j.get('level','')).lower()=='error': err=str(j.get('message',''))[:200]
+            p.wait(10)
+            if not res and not err: err='The test stopped without a result'
+        except StopIteration: pass
+        except Exception as e: err=str(e)[:200]
+        if res: st_save(res)
+        with STL: SPT.clear(); SPT.update(run=0,done=1,err=err if not res else '',res=res,t=int(time.time()))
+        log('speed test:',('%.1f / %.1f Mbps'%(res['down'],res['up'])) if res else err)
+    threading.Thread(target=go,daemon=True).start(); return {'ok':1}
+def st_status(): return {'now':dict((k,v) for k,v in SPT.items() if k!='pid'),'hist':st_hist()[:10],'ookla':os.access(OOKLA,os.X_OK)}
+def st_servers():
+    if STSRV[1] and time.time()-STSRV[0]<600: return {'list':STSRV[1]}
+    try:
+        r=sp.run([st_bin(),'--accept-license','--accept-gdpr','-L','-f','json'],capture_output=True,text=True,timeout=40,env=st_env()); j=json.loads(r.stdout or '{}')
+        L=[{'id':str(x.get('id','')),'name':str(x.get('name',''))[:60],'loc':str(x.get('location',''))[:60],'cc':str(x.get('country',''))[:40]} for x in j.get('servers') or []][:20]
+    except Exception: L=[]
+    STSRV[0]=time.time(); STSRV[1]=L; return {'list':L}
+def st_del(d):
+    with STL:
+        if d.get('all'): wjson(STF,[],0o600)
+        else:
+            t=ival(d,'t',0,2**40,0); wjson(STF,[x for x in st_hist() if x.get('t')!=t],0o600)
+    return {'ok':1}
+STZ=os.urandom(1<<20)
 CRONF='/etc/cron.d/rexui-reboot'
 def reboot_save(d):
     s=sload(); m=str(d.get('reboot','off'))
@@ -4530,7 +4645,7 @@ def rdefault(d):
     s=sload(); s['rsni']=h; wjson(SETF,s,0o600); xray_apply(); return {'ok':1}
 
 # ---------- ReXUI new version check (GitHub, every 6 hours) ----------
-RXVER='2.0.4'; RXURL=os.environ.get('REXUI_UPURL','https://raw.githubusercontent.com/chaliraza777/ReXUI/main/install.sh'); RXUPF=T+'/rxup.json'; RXUP={'latest':'','t':0}
+RXVER='2.0.5'; RXURL=os.environ.get('REXUI_UPURL','https://raw.githubusercontent.com/chaliraza777/ReXUI/main/install.sh'); RXUPF=T+'/rxup.json'; RXUP={'latest':'','t':0}
 def vtup(v): return tuple(int(x) for x in re.findall(r'\d+',v)[:3])
 def rx_check():
     import urllib.request
@@ -4678,6 +4793,32 @@ class Hd(BaseHTTPRequestHandler):
         if ck: self.send_header('Set-Cookie',ck)
         self.end_headers(); self.wfile.write(b)
     def nf(self): self.out(404,body=b'404 page not found',ct='text/plain')
+    def st_dev(self):
+        """Your device <-> this server: /st/ping, /st/down?b=<bytes>, POST /st/up (logged-in admin only)."""
+        if not self.authed(): return self.out(401,{'e':'login'})
+        r=self.path.split('?',1)[0][len(BASE)+3:]
+        if r=='ping' and self.command=='GET': return self.out(200,body=b'1',ct='text/plain')
+        if r=='down' and self.command=='GET':
+            n=min(max(int((re.search(r'[?&]b=(\d+)',self.path) or [0,'25000000'])[1]),1),100*1024*1024)
+            self.send_response(200)
+            for k,v in (('Content-Type','application/octet-stream'),('Content-Length',str(n)),('Cache-Control','no-store'),('X-Content-Type-Options','nosniff')): self.send_header(k,v)
+            self.end_headers()
+            try:
+                while n>0:
+                    c=STZ[:min(n,len(STZ))]; self.wfile.write(c); n-=len(c)
+            except (BrokenPipeError,ConnectionResetError): pass
+            return
+        if r=='up' and self.command=='POST':
+            if self.headers.get('X-Req')!='1': return self.out(403,{'e':'bad request'})
+            n=min(int(self.headers.get('Content-Length',0) or 0),100*1024*1024); got=0
+            try:
+                while got<n:
+                    c=self.rfile.read(min(1<<20,n-got))
+                    if not c: break
+                    got+=len(c)
+            except (ConnectionResetError,socket.timeout): pass
+            return self.out(200,{'n':got})
+        return self.nf()
     def tok(self):
         m=re.search(r'(?:^|;\s*)sid=([0-9a-f]{48})',self.headers.get('Cookie','')); return m[1] if m else None
     def authed(self):
@@ -4688,6 +4829,7 @@ class Hd(BaseHTTPRequestHandler):
         return p[len(BASE)-1:] if p.startswith(BASE) else None
     def do_GET(self):
         p=self.path.split('?',1)[0]
+        if p.startswith(BASE+'st/'): return self.st_dev()
         if p=='/qr.js': return self.out(200,body=rd(QRJS).encode(),ct='application/javascript; charset=utf-8')
         m=re.fullmatch(r'/sub/([0-9a-f]{32})/ovpn',p)
         if m:
@@ -4768,6 +4910,7 @@ class Hd(BaseHTTPRequestHandler):
         fn='%s-%d%s.ovpn'%(u['name'],port,'-proxy' if proxy else '')
         return self.out(200,body=b,ct='application/x-openvpn-profile',hdr=(('Content-Disposition','attachment; filename="%s"'%fn),))
     def do_POST(self):
+        if self.path.startswith(BASE+'st/'): return self.st_dev()
         try:
             m=re.fullmatch(r'/sub/([0-9a-f]{32})/pw',self.path.split('?',1)[0])
             if m:
@@ -4815,7 +4958,10 @@ class Hd(BaseHTTPRequestHandler):
             if not self.authed(): return self.out(401,{'e':'login'})
             if r=='/api/logout': SESS.pop(self.tok(),None); return self.out(200,{'ok':1})
             if r=='/api/user/detail': return self.out(200,detail(str(d.get('name',''))))
-            res=self.api(r,d); txt=act_desc(r,d,res)
+            REQ.on=True
+            try: res=self.api(r,d)
+            finally: REQ.on=False
+            txt=act_desc(r,d,res)
             if txt: activity(self.client_address[0],txt)
             return self.out(200,res)
         except Err as e: self.out(400,{'e':str(e)})
@@ -4828,7 +4974,7 @@ class Hd(BaseHTTPRequestHandler):
             setlogin(str(d.get('u','')).strip(),str(d.get('p','')),keep2fa=True); SESS.clear(); return {'ok':1}
         f={'/api/svc':lambda:restart(str(d.get('unit',''))),'/api/cert':lambda:setcert(d),'/api/settings':lambda:ssave(d),'/api/restore':lambda:restore(d),
            '/api/reality-keys':new_reality,'/api/routing':lambda:routing_save(d),'/api/warp-reset':warp_reset,
-           '/api/2fa/setup':lambda:tfa_setup(self.tok()),'/api/2fa/enable':lambda:tfa_enable(self.tok(),d.get('code')),'/api/2fa/disable':lambda:tfa_disable(d.get('code')),
+           '/api/2fa/setup':lambda:tfa_setup(self.tok()),'/api/st-run':lambda:st_run(d),'/api/st-status':st_status,'/api/st-servers':st_servers,'/api/st-del':lambda:st_del(d),'/api/2fa/enable':lambda:tfa_enable(self.tok(),d.get('code')),'/api/2fa/disable':lambda:tfa_disable(d.get('code')),
            '/api/bulk':lambda:bulk(d),'/api/automation':lambda:automation_save(d),'/api/tg-test':lambda:tg_test(d),'/api/tg-chat':lambda:tg_findchat(d),
            '/api/trial':lambda:trial_new(d),'/api/csv-import':lambda:csv_import(d),'/api/appearance':lambda:appearance_save(d),
            '/api/logs':lambda:logs(self.tok()),'/api/session-kill':lambda:session_kill(self.tok(),d),'/api/tg-backup':tg_backup_now,
@@ -5140,7 +5286,7 @@ a.btn{text-decoration:none;color:var(--t)}a.btn.pri{color:#fff}
 @media(max-width:1100px){.kps{grid-template-columns:repeat(3,minmax(0,1fr))}.g4{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:860px){.kps{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.kps .kp:last-child{grid-column:span 2}.g4{gap:10px}.hero{padding:16px}.hero h2{font-size:18px}.hb{width:100%;flex-wrap:nowrap}.hb .btn{flex:1 1 0;justify-content:center;white-space:nowrap;padding:8px 6px;font-size:13px;min-width:0}.kp{padding:11px 12px;gap:10px}.gc .ap{display:none}.gi .sub{font-size:11.5px}.ring{width:52px;height:52px}.gt{gap:9px}.kt b{font-size:18px}.ki{width:34px;height:34px}}
 @media(prefers-reduced-motion:reduce){.hdot{animation:none}}
-.gdl{display:block;padding:12px 18px 0;font-size:13px;font-weight:700;color:var(--t);text-decoration:none}.gdl:hover{color:var(--a)}.gdm{display:none;text-align:center;padding:18px 0 0}@media(max-width:860px){.gdm{display:block}}.pwr{display:block;padding:12px 18px 16px;font-size:12px;color:var(--m);text-decoration:none}.pwr:hover b{color:var(--a)}.pwm{display:none;text-align:center;font-size:12px;color:var(--m);margin:18px 0 4px;text-decoration:none}@media(max-width:860px){.pwm{display:block}}
+.gdl{display:block;padding:12px 18px 0;font-size:13px;font-weight:700;color:var(--t);text-decoration:none}.gdl:hover{color:var(--a)}.spl{padding-bottom:0}.spg{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:12px}.spt{border:1px solid var(--l);border-radius:12px;padding:12px;text-align:center}.spt small{display:block;color:var(--m);font-size:12px}.spt b{display:block;font-size:26px;line-height:1.15;margin-top:4px}.spt i{font-style:normal;font-size:12px;color:var(--m)}.spl2{display:flex;align-items:center;gap:14px;margin-top:14px;flex-wrap:wrap}.spbig{font-size:44px;font-weight:700;line-height:1}.spbig small{font-size:15px;color:var(--m);font-weight:500;margin-left:4px}.spph{font-size:13px;color:var(--m);text-transform:capitalize}.spbar{height:8px;border-radius:6px;background:rgba(127,127,127,.15);overflow:hidden;margin-top:8px}.spbar>div{height:100%;background:var(--a);width:0;transition:width .3s}.sph{width:100%;border-collapse:collapse;font-size:13px;margin-top:8px}.sph td,.sph th{padding:7px 6px;border-bottom:1px solid var(--l);text-align:left;white-space:nowrap}.sph th{color:var(--m);font-weight:500;font-size:12px}.sph tr:last-child td{border:0}.spsc{overflow-x:auto}@media(max-width:600px){.spt b{font-size:21px}.spbig{font-size:38px}}.gdm{display:none;text-align:center;padding:18px 0 0}@media(max-width:860px){.gdm{display:block}}.pwr{display:block;padding:12px 18px 16px;font-size:12px;color:var(--m);text-decoration:none}.pwr:hover b{color:var(--a)}.pwm{display:none;text-align:center;font-size:12px;color:var(--m);margin:18px 0 4px;text-decoration:none}@media(max-width:860px){.pwm{display:block}}
 .tri b,.pair b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.tri>div,.pair>div{min-width:0}
 @media(min-width:861px) and (max-width:1100px){.kps{grid-template-columns:repeat(6,minmax(0,1fr))}.kps .kp{grid-column:span 2}.kps .kp:nth-child(n+4){grid-column:span 3}.tri b{font-size:17px}.pair b{font-size:19px}}
 .khd{margin-bottom:12px}.kts{display:inline-flex;gap:4px;padding:3px;background:var(--c);border:1px solid var(--l);border-radius:12px;max-width:100%;overflow-x:auto}
@@ -5282,9 +5428,9 @@ a.btn{text-decoration:none;color:var(--t)}a.btn.pri{color:#fff}
 <label for="lp">Password</label><div class="fi"><span data-i="lock"></span><input id="lp" type="password" autocomplete="current-password"><button type="button" class="ib" id="lpe" aria-label="Show password"></button></div>
 <div id="lcw" hidden><label for="lc">6-digit code from your authenticator app</label><div class="fi"><span data-i="shield"></span><input id="lc" inputmode="numeric" autocomplete="one-time-code" maxlength="6"></div></div>
 <div id="capw" hidden><label for="lcap">Type the letters from the picture</label><div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><img id="capi" alt="Security check picture" width="200" height="64" style="border-radius:8px;max-width:100%"><button type="button" class="ib" id="capr" aria-label="Show a new picture"></button></div><div class="fi"><span data-i="shield"></span><input id="lcap" autocapitalize="characters" autocomplete="off" spellcheck="false" maxlength="8"></div></div>
-<div class="err" id="le" role="alert"></div><button class="btn pri lbtn">Log in</button><p class="lft">Protected panel · ReXUI v2.0.4</p></form></div>
-<div id="app" hidden><aside><div class="brand"><b class="logo blogo" aria-label="ReXUI"><span>Re</span><i>X</i><span>UI</span></b><button class="ib sxb" aria-label="Search" title="Search (/)" style="margin-left:auto"></button><button class="ib thb" id="th" aria-label="Switch theme"></button></div><nav id="nav"></nav><a class="gdl" href="#" data-gd="1">How to set up your server</a><a class="pwr" href="https://github.com/chaliraza777/ReXUI" target="_blank" rel="noopener">Powered by <b>ReXUI</b> v2.0.4</a></aside>
-<main><div id="mt"><b class="logo blogo" aria-label="ReXUI"><span>Re</span><i>X</i><span>UI</span></b><button class="ib sxb" aria-label="Search"></button><button class="ib thb" aria-label="Switch theme"></button><button class="ib" id="lo2" aria-label="Log out"></button></div><div id="cbn"></div><div class="hdr"><span class="chip" id="xs"></span><span class="ver">ReXUI v2.0.4</span><small class="m" id="upd" style="margin-left:auto"></small></div><div id="pg"></div><a class="gdl gdm" href="#" data-gd="1">How to set up your server</a><a class="pwm" href="https://github.com/chaliraza777/ReXUI" target="_blank" rel="noopener">Powered by ReXUI v2.0.4</a></main><nav id="bn" aria-label="Main"></nav></div>
+<div class="err" id="le" role="alert"></div><button class="btn pri lbtn">Log in</button><p class="lft">Protected panel · ReXUI v2.0.5</p></form></div>
+<div id="app" hidden><aside><div class="brand"><b class="logo blogo" aria-label="ReXUI"><span>Re</span><i>X</i><span>UI</span></b><button class="ib sxb" aria-label="Search" title="Search (/)" style="margin-left:auto"></button><button class="ib thb" id="th" aria-label="Switch theme"></button></div><nav id="nav"></nav><a class="gdl spl" href="#" data-sp="1">⚡ Speed test</a><a class="gdl" href="#" data-gd="1">How to set up your server</a><a class="pwr" href="https://github.com/chaliraza777/ReXUI" target="_blank" rel="noopener">Powered by <b>ReXUI</b> v2.0.5</a></aside>
+<main><div id="mt"><b class="logo blogo" aria-label="ReXUI"><span>Re</span><i>X</i><span>UI</span></b><button class="ib sxb" aria-label="Search"></button><button class="ib thb" aria-label="Switch theme"></button><button class="ib" id="lo2" aria-label="Log out"></button></div><div id="cbn"></div><div class="hdr"><span class="chip" id="xs"></span><span class="ver">ReXUI v2.0.5</span><small class="m" id="upd" style="margin-left:auto"></small></div><div id="pg"></div><a class="gdl gdm spl" href="#" data-sp="1">⚡ Speed test</a><a class="gdl gdm" href="#" data-gd="1">How to set up your server</a><a class="pwm" href="https://github.com/chaliraza777/ReXUI" target="_blank" rel="noopener">Powered by ReXUI v2.0.5</a></main><nav id="bn" aria-label="Main"></nav></div>
 <div id="dt" hidden><div class="dts"><div class="dnth"><b>User details</b><button class="btn sm" id="dx" aria-label="Close">Close</button></div><div id="dtb"></div></div></div>
 <div id="md" hidden><form class="card" id="mf"></form></div>
 <div id="sxo" hidden><div class="sxp" role="dialog" aria-label="Search"><div class="fi"><span data-i="search"></span><input id="sxi" placeholder="Search users, settings, tools..." autocomplete="off" spellcheck="false" aria-label="Search"><button type="button" class="btn sm" id="sxx">Esc</button></div><div id="sxr" role="listbox"></div></div></div>
@@ -5299,7 +5445,7 @@ const I=(k,s=18)=>`<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="non
 const fb=(b,s='')=>{const u=['B','KB','MB','GB','TB'];let i=0;b=+b||0;while(b>=1024&&i<4){b/=1024;i++}return (i?b.toFixed(2):b.toFixed(0))+' '+u[i]+s};
 const dur=s=>{s=Math.floor(s||0);const d=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Math.floor(s%3600/60);return d?`${d}d ${h}h`:h?`${h}h ${m}m`:m?`${m}m`:`${s}s`};
 const pct=(a,b)=>b?a/b*100:0,avg=a=>a&&a.length?a.reduce((x,y)=>x+y,0)/a.length:0,peak=a=>a&&a.length?Math.max(...a):0;
-const api=async(p,d)=>{const r=await fetch(p,{method:'POST',headers:{'X-Req':'1','Content-Type':'application/json'},body:JSON.stringify(d||{})});const j=await r.json().catch(()=>({}));if(r.status==401&&p!='api/login'){show(false);throw Error('Please log in again')}if(!r.ok)throw Error(j.e||'Error '+r.status);return j};
+const api=async(p,d)=>{let r;try{r=await fetch(p,{method:'POST',headers:{'X-Req':'1','Content-Type':'application/json'},body:JSON.stringify(d||{})})}catch(x){if(p!='api/state'&&typeof load=='function')setTimeout(()=>{try{load()}catch(e){}},3000);throw Error('The connection dropped for a moment (your VPN may have reconnected). The change may be saved already: the list refreshes in a few seconds.')}const j=await r.json().catch(()=>({}));if(r.status==401&&p!='api/login'){show(false);throw Error('Please log in again')}if(!r.ok)throw Error(j.e||'Error '+r.status);return j};
 function toast(t,e){const o=document.createElement('div');o.className='toast'+(e?' e':'');o.setAttribute('role','status');o.textContent=t;document.body.append(o);setTimeout(()=>o.remove(),e?6000:2200)}
 let D=null,pg=(()=>{try{const h=decodeURIComponent(location.hash.slice(1));return /^(ov|ib|st|on|sc|us:(v2ray|ssh|ovpn|hy2|wg|dns))$/.test(h)?h:'ov'}catch(e){return 'ov'}})(),hideIp=true,gid=0,SAC=null,RG=ls('rx-range')||'live',HMD=null,HMT=0;
 async function loadHist(){try{const r=await fetch('api/hist',{cache:'no-store'});if(r.ok){HMD=await r.json();HMT=Date.now()}}catch(e){}}const show=v=>{$('#lg').hidden=v;$('#app').hidden=!v};
@@ -5339,7 +5485,7 @@ const NAV=[['ov','Overview','gauge'],['ib','Inbounds','inb'],['us:v2ray','V2Ray 
 $('#nav').innerHTML=NAV.map(n=>`<button class="nb" data-p="${n[0]}" title="${n[1]}">${I(n[2],19)}<span>${n[1]}</span></button>`).join('');
 $('#bn').innerHTML=BNAV.map(n=>`<button class="bnb" data-p="${n[0]}" aria-label="${n[1]}"><i>${I(n[2],21)}</i>${n[1]}</button>`).join('');
 async function logout(){try{await api('api/logout')}catch(x){}show(false)}
-$('#lo2').onclick=()=>{if(confirm('Log out of the panel?'))logout()};document.querySelectorAll('.gdl').forEach(a=>a.onclick=e=>{e.preventDefault();go('gd')});
+$('#lo2').onclick=()=>{if(confirm('Log out of the panel?'))logout()};document.querySelectorAll('.gdl').forEach(a=>a.onclick=e=>{e.preventDefault();go(a.dataset.sp?'sp':'gd')});
 $('#nav').onclick=$('#bn').onclick=e=>{const b=e.target.closest('[data-p]');if(!b)return;if(b.dataset.p=='lo')return logout();go(b.dataset.p)};
 function navhl(){const key=pg=='us'?'us:'+UV.kind:pg;document.querySelectorAll('.nb').forEach(b=>b.classList.toggle('on',b.dataset.p==key));document.querySelectorAll('.bnb').forEach(b=>b.classList.toggle('on',b.dataset.p==pg))}
 function go(p){const p0=p;if(p.startsWith('us:')){if(UV.kind!=p.slice(3))UV.sel=null;UV.kind=p.slice(3);ls('rx-kind',UV.kind);p='us'}pg=p;HOV=null;accent(BR.accent);if(p!='us'){UV.sel=null;selbar()}navhl();$('#pg').innerHTML='';render(true);window.scrollTo(0,0);hpush({p:p0})}
@@ -5352,7 +5498,7 @@ async function load(){try{const r=await fetch('api/state'+(D&&D.uh&&D.users?'?uh
 if(pg=='ov'&&RG!='live'&&Date.now()-HMT>60000)await loadHist();if($('#app').hidden){show(true);go(pg)}else render();hdr();$('#upd').textContent='Live · '+new Date().toLocaleTimeString()}catch(e){$('#upd').textContent='Connection lost, retrying...'}}
 function hdr(){const c=D.cert,ru=D.rxup||{};$('#cbn').innerHTML=(ru.new?`<div class="banner i" role="status">${I('refresh',17)}<div><b>ReXUI v${X(ru.latest)} is available.</b> You have v${X(ru.cur)}. Update on the server: run <code>menu</code> → 1 (Update) → 1. Users and settings are kept. <a href="https://github.com/chaliraza777/ReXUI/releases" target="_blank" rel="noopener">What's new</a></div></div>`:'')+(c.days!=null&&c.days<=30?`<div class="banner ${c.days<0?'e':'w'}" role="status">${I('cert',17)}<div><b>${c.days<0?'Your SSL certificate has expired.':'Your SSL certificate expires in '+c.days+' day'+(c.days==1?'':'s')+'.'}</b> ${X(c.name)} · Renew it, then paste the new one in Settings or use menu → 7 (SSL Certificate) on the server.</div></div>`:'');
 const x=D.svc.find(s=>s.unit=='xray'),on=x&&x.st=='RUNNING';$('#xs').innerHTML=`<span class="dot" style="background:${on?'var(--g)':'var(--r)'}"></span>Xray · ${on?'Running':'Stopped'} <span class="m">v${X(D.xray.ver||'?')}</span>`}
-function render(first){if(!D)return;if(pg=='ov'){ov();tipRestore()}else if(pg=='us')us(first);else if(pg=='on')onl();else if(pg=='gd'){if(first)gdp()}else if(pg=='sc')secp(first);else if(pg=='ib')ibp(first);else if(first)st();else stb()}
+function render(first){if(!D)return;if(pg=='ov'){ov();tipRestore()}else if(pg=='us')us(first);else if(pg=='on')onl();else if(pg=='gd'){if(first)gdp()}else if(pg=='sp'){if(first)spp()}else if(pg=='sc')secp(first);else if(pg=='ib')ibp(first);else if(first)st();else stb()}
 const SC={RUNNING:'var(--g)',IDLE:'var(--a)',FAILED:'var(--r)','NOT INSTALLED':'var(--m)'};
 function gauge(lab,ic,val,sub,h){const v=Math.max(0,Math.min(100,val)),r=27,C=2*Math.PI*r,col=v>=90?'var(--r)':v>=70?'var(--y)':'var(--a)';
 return `<div class="card gc"><div class="gt"><svg class="ring" viewBox="0 0 64 64" width="64" height="64" aria-hidden="true"><circle cx="32" cy="32" r="${r}" fill="none" stroke="var(--c2)" stroke-width="7"/><circle cx="32" cy="32" r="${r}" fill="none" stroke="${col}" stroke-width="7" stroke-linecap="round" stroke-dasharray="${(C*v/100).toFixed(1)} ${C.toFixed(1)}" transform="rotate(-90 32 32)"/><text x="32" y="36.5" text-anchor="middle" font-size="14" font-weight="700" fill="var(--t)">${v.toFixed(0)}%</text></svg>
@@ -5509,6 +5655,49 @@ return `${G.alerts.map(a=>`<div class="banner e gal" role="alert">${I('warn',17)
 <div class="card mb"><div class="ct"><div class="lab">${I('globe',15)}Where users connect from</div><span class="m">${G.pending?'locating new IPs…':'Live'}</span></div>
 <div class="gmap"><svg viewBox="${vx.toFixed(0)} ${vy.toFixed(0)} ${vw.toFixed(0)} ${vh.toFixed(0)}" role="img" aria-label="World map of online users"><path d="${WORLD}" class="gland"/>${pts}</svg></div>
 <div class="gst">${st('Countries',new Set(pl.map(c=>c.cc)).size)}${st('Cities',Object.keys(by).length)}${st('Top network',top?X(top[0]):'-')}${st('Sharing alerts',G.alerts.length,G.alerts.length?'var(--r)':'')}</div></div>`}
+let SPS=null,SPD={run:0};
+const spf=(v,d=1)=>v==null||isNaN(v)?'–':(+v).toFixed(d);
+function sptile(l,v,u,sub){return `<div class="spt"><small>${l}</small><b>${v}<i> ${u}</i></b>${sub?`<i>${sub}</i>`:''}</div>`}
+async function spp(){$('#pg').innerHTML=`<div class="card" id="spa"><div class="lab">${I('bolt',15)}Server speed · this VPS ↔ internet</div>
+<p class="note" style="margin-top:8px">Speedtest by Ookla: download, upload, ping, jitter, loaded latency, packet loss and more. A fast server can use a few GB in one test.</p>
+<div class="spl2"><select id="sps" aria-label="Test server" style="flex:1;min-width:180px"><option value="">Nearest server (auto)</option></select><button class="btn pri" id="spgo">Start test</button></div>
+<div id="spl"></div><div id="spr"></div></div>
+<div class="card" id="spdv"><div class="lab">${I('wifi',15)}Your device ↔ this server</div>
+<p class="note" style="margin-top:8px">The speed between this phone / PC and your server. Turn the VPN on first to see the speed through the VPN.</p>
+<div class="spl2"><button class="btn pri" id="spdgo">Start device test</button><span class="spph" id="spdph"></span></div><div id="spdl"></div><div id="spdr"></div></div>
+<div class="card" id="sphc"><div class="ct"><div class="lab">${I('clock',15)}History · last 10 server tests</div><button class="btn sm" id="sphx" hidden>Clear</button></div><div id="sph"></div></div>`;
+$('#spgo').onclick=()=>api('api/st-run',{server:$('#sps').value}).then(()=>{SPD={run:1,phase:'start'};sppoll()}).catch(e=>toast(e.message,1));
+$('#spdgo').onclick=spdev;$('#sphx').onclick=()=>{if(confirm('Clear the speed test history?'))api('api/st-del',{all:1}).then(sppoll)};
+api('api/st-servers').then(r=>{const o=$('#sps');if(o&&r.list)o.insertAdjacentHTML('beforeend',r.list.map(x=>`<option value="${X(x.id)}">${X(x.name)} · ${X(x.loc)}${x.cc?', '+X(x.cc):''}</option>`).join(''))}).catch(()=>{});
+sppoll()}
+async function sppoll(){clearTimeout(SPS);if(pg!='sp'||!$('#spa'))return;let r;try{r=await api('api/st-status')}catch(e){return}
+const n=r.now||{};SPD=n;$('#spgo').disabled=!!n.run;$('#spgo').textContent=n.run?'Testing…':'Start test';
+if(n.run){const lab={start:'Starting',ping:'Ping',download:'Download',upload:'Upload',cloudflare:'Testing (Cloudflare)'}[n.phase]||n.phase,ping=n.phase=='ping';
+$('#spl').innerHTML=`<div style="margin-top:14px"><div class="spph">${X(lab)}${n.sname?` · ${X(n.sname)}${n.sloc?', '+X(n.sloc):''}`:''}</div><div class="spbig">${n.live?spf(n.live,ping?0:1):'…'}<small>${ping?'ms':'Mbps'}</small></div><div class="spbar"><div style="width:${Math.round((n.prog||0)*100)}%"></div></div>${n.note?`<p class="note">${X(n.note)}</p>`:''}</div>`}
+else{$('#spl').innerHTML=n.err?`<p class="note bad" style="margin-top:12px">Last test failed: ${X(n.err)}</p>`:''}
+const h=r.hist||[],L=h[0];$('#spr').innerHTML=L&&!n.run?spres(L):'';
+$('#sphx').hidden=!h.length;const mx=Math.max(1,...h.map(x=>Math.max(x.down||0,x.up||0)));
+$('#sph').innerHTML=h.length?`<div class="spsc"><table class="sph"><tr><th>When</th><th>Download</th><th>Upload</th><th>Ping</th><th>Loss</th><th>Server</th></tr>${h.map(x=>`<tr><td>${new Date(x.t*1000).toLocaleString([], {month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'})}</td><td><b>${spf(x.down)}</b><div class="spbar" style="height:4px;margin-top:3px"><div style="width:${x.down/mx*100}%"></div></div></td><td><b>${spf(x.up)}</b><div class="spbar" style="height:4px;margin-top:3px"><div style="width:${x.up/mx*100}%"></div></div></td><td>${spf(x.ping,0)} ms</td><td>${x.loss==null?'–':spf(x.loss,1)+'%'}</td><td>${X(x.sname||'')}${x.sloc?', '+X(x.sloc):''}</td></tr>`).join('')}</table></div>`:'<p class="note">No tests yet.</p>';
+if(n.run)SPS=setTimeout(sppoll,700)}
+function spres(x){const kv=(k,v)=>v==null||v===''?'':`<div class="kv"><span>${k}</span><b>${v}</b></div>`,mb=b=>b?fb(b):'';
+const lt=o=>o&&o.iqm!=null?`${spf(o.iqm,0)} ms<br><small style="color:var(--m);font-weight:400">low ${spf(o.low,0)} · high ${spf(o.high,0)} · jitter ${spf(o.jitter,1)}</small>`:null;
+return `<div class="spg">${sptile('↓ Download',spf(x.down),'Mbps',x.dbytes?mb(x.dbytes)+' used':'')}${sptile('↑ Upload',spf(x.up),'Mbps',x.ubytes?mb(x.ubytes)+' used':'')}${sptile('Ping',spf(x.ping,0),'ms',x.jit!=null?'jitter '+spf(x.jit,1)+' ms':'')}</div>
+<div style="margin-top:10px">${kv('Ping low / high',x.plow!=null?`${spf(x.plow,0)} / ${spf(x.phigh,0)} ms`:null)}${kv('Latency while downloading',lt(x.dlat))}${kv('Latency while uploading',lt(x.ulat))}
+${kv('Packet loss',x.loss==null?(x.eng=='ookla'?'not measured by this server':null):spf(x.loss,1)+' %')}${kv('Server',X([x.sname,x.sloc,x.scc].filter(Boolean).join(', '))+(x.sid?` <small style="color:var(--m)">#${X(x.sid)}</small>`:''))}
+${kv('Provider (ISP)',X(x.isp||''))}${kv('Public IP',X(x.ip||''))}${kv('Test time',x.dms?`download ${spf(x.dms/1000,1)} s · upload ${spf(x.ums/1000,1)} s`:null)}${kv('Tested',new Date(x.t*1000).toLocaleString())}${kv('Engine',x.eng=='ookla'?'Speedtest by Ookla':'Cloudflare (Ookla was not available)')}</div>
+${x.url?`<div class="ua" style="margin-top:10px"><a class="btn sm pri" href="${X(x.url)}" target="_blank" rel="noopener">Open result on speedtest.net</a><a class="btn sm" href="${X(x.url)}.png" target="_blank" rel="noopener">Result picture</a></div>`:''}`}
+async function spdev(){const b=$('#spdgo');if(b.disabled)return;b.disabled=true;const base=location.pathname.replace(/[^/]*$/,'')+'st/',ph=t=>$('#spdph').textContent=t,
+live=(v,u,p)=>$('#spdl').innerHTML=`<div style="margin-top:12px"><div class="spbig">${v}<small>${u}</small></div><div class="spbar"><div style="width:${Math.round(p*100)}%"></div></div></div>`;
+const R={};try{
+ph('Ping');const pp=[];for(let i=0;i<12;i++){const u=base+'ping?'+Math.random(),t=performance.now();await fetch(u,{cache:'no-store'});let v=performance.now()-t;const e=performance.getEntriesByName(new URL(u,location.href).href).pop();if(e&&e.responseStart>0&&e.requestStart>0)v=e.responseStart-e.requestStart;pp.push(v);live(spf(v,0),'ms',(i+1)/12)}
+pp.shift();pp.sort((a,b)=>a-b);R.ping=pp[Math.floor(pp.length/2)];R.jit=pp.slice(1).reduce((a,v,i)=>a+Math.abs(v-pp[i]),0)/(pp.length-1);
+const run=async(kind,secs,n)=>{let tot=0,stop=false;const t0=performance.now(),tick=setInterval(()=>{const el=(performance.now()-t0)/1000;live(spf(tot*8/1e6/el),'Mbps',Math.min(1,el/secs))},250);
+const one=async()=>{while(!stop){if(kind=='d'){const r=await fetch(base+'down?b=25000000&'+Math.random(),{cache:'no-store'});const rd=r.body.getReader();while(!stop){const c=await rd.read();if(c.done)break;tot+=c.value.length}if(stop)try{rd.cancel()}catch(e){}}
+else{const blob=new Blob([new Uint8Array(4*1024*1024)]);const r=await fetch(base+'up?'+Math.random(),{method:'POST',headers:{'X-Req':'1'},body:blob});const j=await r.json();if(!stop)tot+=j.n||0}}};
+const ps=Array.from({length:n},one);await new Promise(r=>setTimeout(r,secs*1000));stop=true;clearInterval(tick);const el=(performance.now()-t0)/1000;await Promise.race([Promise.allSettled(ps),new Promise(r=>setTimeout(r,1500))]);return {mbps:tot*8/1e6/el,bytes:tot}};
+ph('Download');const d=await run('d',8,4);R.down=d.mbps;R.db=d.bytes;ph('Upload');const u=await run('u',8,3);R.up=u.mbps;R.ub=u.bytes;ph('Done');
+$('#spdl').innerHTML='';$('#spdr').innerHTML=`<div class="spg">${sptile('↓ Download',spf(R.down),'Mbps',fb(R.db)+' used')}${sptile('↑ Upload',spf(R.up),'Mbps',fb(R.ub)+' used')}${sptile('Ping',spf(R.ping,0),'ms','jitter '+spf(R.jit,1)+' ms')}</div><p class="note">Measured from this browser to ${X(location.hostname)}.</p>`}
+catch(e){ph('');$('#spdl').innerHTML=`<p class="note bad">The device test stopped: ${X(e.message)}</p>`}finally{b.disabled=false}}
 function gdp(){const n=D.dns||{},f=n.fd||{slip:{},vay:{}},hn=location.hostname,isip=/^[\d.]+$|:/.test(hn),lb=hn.split('.');
 const tun=[n.ns,f.slip&&f.slip.ns,f.vay&&f.vay.ns].find(x=>x);let dom='yourdomain.com',nn='';
 if(!isip&&lb.length>=3){dom=lb.slice(1).join('.');nn=(lb[0].match(/\d+$/)||[''])[0]}else if(!isip&&lb.length==2)dom=hn;else if(tun){dom=tun.split('.').slice(1).join('.');nn=(tun.split('.')[0].match(/\d+$/)||[''])[0]}
@@ -5947,9 +6136,7 @@ $('#xui').innerHTML=kv('Installed','v'+(D.xray.ver||'?'))+(xu.latest?kv('Latest 
 $('#ddi').innerHTML=dd.dom?(dd.t?`<p class="note" style="color:${dd.ok?'var(--g)':'var(--r)'}">${dd.ok?'Updated '+tago(dd.t)+(dd.ip?' · '+X(dd.ip):''):X(dd.msg)}</p>`:'<p class="note">Waiting for the first update...</p>'):'';
 if(rf){$('#rfb').disabled=!!rf.run;const ok=(rf.res||[]).filter(r=>r.ok),bad=(rf.res||[]).filter(r=>!r.ok);
 $('#rfr').innerHTML=rf.run?'<p class="note">Checking... about 15 seconds.</p>':ok.map(r=>`<div class="rk"><span class="nm"><b>${X(r.d)}</b><small class="m">${r.ms} ms${r.h2?' · HTTP/2':' · no HTTP/2'}</small></span>${r.d==s.rsni?'<span class="tag">Default</span>':`<button type="button" class="btn sm" data-rd="${X(r.d)}">Use</button>`}</div>`).join('')+(bad.length?`<p class="note" style="margin-top:8px">Not usable here: ${bad.map(r=>X(r.d)).join(', ')}</p>`:'')+(rf.t&&!rf.run?`<p class="note">Checked ${tago(rf.t)}</p>`:'')}}
-function tools(){tools2();const t=D.tools,sp=t.speed;if(!$('#spr'))return;$('#stm').textContent=D.stime;
-$('#spr').innerHTML=sp.run?'<p class="note">Testing... this takes about 20 seconds.</p>':sp.t?(sp.err?`<p class="err">${X(sp.err)}</p>`:`<div class="tl3"><div class="tile"><b>${mbps(sp.down)}</b><small>DOWNLOAD</small></div><div class="tile"><b>${mbps(sp.up)}</b><small>UPLOAD</small></div><div class="tile"><b>${sp.ping??'-'}</b><small>PING ms</small></div></div>${sp.srv?`<div class="kv" style="margin-top:8px"><span>Test server</span><b>${X(sp.srv)}</b></div>`:''}${sp.isp?`<div class="kv"><span>Provider</span><b>${X(sp.isp)}</b></div>`:''}${sp.jit!=null?`<div class="kv"><span>Jitter · packet loss</span><b>${sp.jit} ms · ${sp.loss!=null?(+sp.loss).toFixed(1)+' %':'-'}</b></div>`:''}${sp.note?`<p class="note" style="margin-top:6px">${X(sp.note)}</p>`:''}<p class="note" style="margin-top:6px">Tested ${tago(sp.t)}</p>`):'';
-$('#spb').disabled=!!sp.run}
+function tools(){tools2();if($('#stm'))$('#stm').textContent=D.stime}
 function stb(){tools();featTick();const b=$('#bkl');if(!b)return;const L=D.backups||[];b.innerHTML=L.length?`<p class="note" style="margin:12px 0 0">Automatic daily backups on the server (last 7): ${L.map(X).join(', ')}. Restore one with <b style="color:var(--t)">menu</b> → Backup / Restore.</p>`:''}
 function st(){const d=D,c=d.cert,s=d.set,p=d.ports,url=`https://${c.domain||location.hostname}:${d.port}/${d.path}/`;
 const kv=(k,v)=>`<div class="kv"><span>${k}</span><b>${X(v)}</b></div>`;
@@ -6046,7 +6233,7 @@ ${D.svc.filter(x=>x.unit.startsWith('rexui-ovpn')||x.unit=='squid').map(x=>kv(x.
 <p class="note">Users see the new names after they refresh their subscription.</p>
 <div class="err" id="spe"></div><button class="btn pri">Save</button></form>
 <form class="card" id="tf"><div class="lab">${I('cpu',15)}Server tools</div>
-<div class="ct" style="margin-top:12px"><b>Speed test</b><button type="button" class="btn sm" id="spb">${I('refresh',14)}Run test</button></div><p class="note">Download and upload speed of this server (Cloudflare, 1 connection, 7 seconds each). One test can use a few hundred MB of traffic on a fast server.</p><div id="spr"></div>
+<p class="note" style="margin-top:10px">Speed test has its own page now: <a href="#" data-gosp="1">⚡ Speed test</a> (full results, your device test and history).</p>
 
 <div style="margin-top:18px;border-top:1px solid var(--l);padding-top:14px"><b>Scheduled reboot</b></div>
 <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:8px"><select id="rbm" aria-label="Reboot schedule"><option value="off">Off</option><option value="daily">Every day</option><option value="weekly">Every week</option></select>
@@ -6183,7 +6370,7 @@ $('#sn').oninput=$('#sf').oninput=snp;snp();
 $('#spf').onsubmit=async e=>{e.preventDefault();try{await api('api/subpage',{announce:$('#sa').value,cname:$('#sn').value,flag:$('#sf').value});$('#spe').textContent='';toast('Saved')}catch(x){$('#spe').textContent=x.message}};
 $('#rbm').value=s.reboot;const rbv=()=>{$('#rbd').hidden=$('#rbm').value!='weekly';$('#rbt').disabled=$('#rbm').value=='off'};$('#rbm').onchange=rbv;rbv();
 $('#tf').onsubmit=async e=>{e.preventDefault();try{await api('api/reboot',{reboot:$('#rbm').value,rbday:$('#rbd').value,rbtime:$('#rbt').value});$('#tfe').textContent='';toast('Schedule saved')}catch(x){$('#tfe').textContent=x.message}};
-$('#spb').onclick=()=>api('api/speedtest').then(()=>{toast('Speed test started');load()}).catch(x=>toast(x.message,1));
+document.querySelectorAll('[data-gosp]').forEach(a=>a.onclick=e=>{e.preventDefault();go('sp')});
 $('#af').onsubmit=async e=>{e.preventDefault();try{await api('api/automation',ab());$('#ae').textContent='';toast('Saved');await load();st()}catch(x){$('#ae').textContent=x.message}};
 $('#afc').onclick=async()=>{try{const r=await api('api/tg-chat',ab());$('#ac').value=r.chat;$('#ae').textContent='';toast('Chat ID found, now tap Save')}catch(x){$('#ae').textContent=x.message}};
 $('#aft').onclick=async()=>{try{await api('api/tg-test',ab());$('#ae').textContent='';toast('Test message sent')}catch(x){$('#ae').textContent=x.message}};
@@ -6267,7 +6454,7 @@ const SXS=[['Overview','page','ov','dashboard graphs cpu ram speed traffic top u
 ['Fake website','set','general fsc','fake website decoy camouflage port 80'],['Reality target finder','set','xray rfc','reality target sni finder best'],['Panel login and 2FA','set','general pf','password username login 2fa two factor'],
 ['Appearance (brand, colour, theme)','set','general apf','brand logo colour color accent theme dark black amoled tagline'],['Phone app','set','general pwc','pwa install app home screen'],['Panel and ports','set','general ppc','ports url'],
 ['Panel address (secret path)','set','general pac','path url secret address change'],['Telegram and alerts','set','telegram af','telegram bot alerts report backup auto delete health'],['Subscription page and config names','set','sub spf','announcement config name flag sub page'],
-['Speed test, port check, reboot','set','tools tf','speed test speedtest port check reboot schedule'],['Xray core update','set','tools xuc','xray update version core'],['DuckDNS','set','tools ddc','duckdns ddns domain ip'],
+['Speed test','page','sp','speed test speedtest ookla mbps ping download upload'],['Port check, reboot','set','tools tf','port check reboot schedule'],['Xray core update','set','tools xuc','xray update version core'],['DuckDNS','set','tools ddc','duckdns ddns domain ip'],
 ['Disk cleanup and swap','set','tools mtc','cleanup clean disk swap memory'],['CDN mode (Cloudflare)','set','cdn cdnf','cdn cloudflare orange proxied hide ip'],['Payloads','set','pay payc','payload payloads builder bug host http custom injector'],['Payload builder','set','pay payf','new payload preset test split'],['Ports','set','ports prc','ports port manager firewall ufw listening open'],['443 mode (HAProxy)','set','ports h4c','443 80 haproxy one port mode'],['Server check','set','check ckc','server check diagnose problems fix health doctor'],['Performance mode','set','general pfc','performance speed latency ping throughput tuning'],['Backup and restore','set','backup bkc','backup restore'],['Server logs','set','logs lgc','logs journal errors access'],
 ['Add user','act','add','new create user'],['Trial user','act','trial','trial test'],['Bulk actions and CSV','act','bulk','bulk csv export import']];
 let SXL=[],SXA=0;
@@ -6641,7 +6828,7 @@ hr(){ echo -e "${D}  ───────────────────�
 info(){
   . $CF; local U H
   U=$(url)
-  echo -e "${W}  ReXUI v2.0.4 · Current Settings${N}"; hr
+  echo -e "${W}  ReXUI v2.0.5 · Current Settings${N}"; hr
   kv "Panel user" "$(python3 $PY user) ${D}(hash only, option 4 sets a new one)${N}"
   kv "Panel port" "$PANEL_PORT"
   kv "Web path" "/$WEB_PATH/"
@@ -6953,7 +7140,7 @@ ms(){ echo -e "${B}├───────────────────�
 while true; do
   clear
   echo -e "${B}╔══════════════════════════════════════════════════╗${N}"
-  printf "${B}║${N}  ${W}%-30s${N}${D}%18s${N}${B}║${N}\n" "ReXUI Panel Management Script" "v2.0.4 "
+  printf "${B}║${N}  ${W}%-30s${N}${D}%18s${N}${B}║${N}\n" "ReXUI Panel Management Script" "v2.0.5 "
   echo -e "${B}╚══════════════════════════════════════════════════╝${N}"
   echo -e "${B}┌──────────────────────────────────────────────────┐${N}"
   mi 0 "Exit Script"; ms

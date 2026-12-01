@@ -6,13 +6,18 @@
 
 SSH · SSL · WebSocket · UDPGW · V2Ray inbounds (VLESS / Trojan · TCP, XHTTP, WS, HTTPUpgrade · TLS, Reality, ECH · CDN) · OpenVPN (TCP + HTTP proxy) · Hysteria2 (UDP) · WireGuard · DNS tunnels (SlowDNS, Slipstream, VayDNS) · 443 mode (HAProxy)
 
-![version](https://img.shields.io/badge/version-2.0.4-1677ff) ![license](https://img.shields.io/badge/license-GPL--3.0-16a34a) ![os](https://img.shields.io/badge/Ubuntu%20%7C%20Debian-x86__64%20%7C%20arm64-6b7385)
+![version](https://img.shields.io/badge/version-2.0.5-1677ff) ![license](https://img.shields.io/badge/license-GPL--3.0-16a34a) ![os](https://img.shields.io/badge/Ubuntu%20%7C%20Debian-x86__64%20%7C%20arm64-6b7385)
 
 </div>
 
 ---
 
-## What's new in 2.0.4
+## What's new in 2.0.5
+
+- **⚡ Speed test page** (link above "How to set up your server"): full Speedtest by Ookla results for your server (download, upload, ping, jitter, latency while downloading / uploading, packet loss, ISP, public IP, test server, data used, result link and picture), choice of test server, live progress, history of the last 10 tests, plus a test from your own phone / PC to the server
+- "Failed to fetch" when you add or edit an inbound while connected through the same server: fixed
+
+## What was new in 2.0.4
 
 - **Two faster DNS tunnels for SSH users:** **Slipstream** (QUIC, the fastest) and **VayDNS** (KCP), next to SlowDNS. In our test on the same phone and network: Slipstream 2–3 Mbps, VayDNS 1–2 Mbps, SlowDNS about 0.7 Mbps (your speed depends on the network and the DNS resolver)
 - **All DNS tunnels share UDP 53:** each tunnel has its own domain (`t.`, `slip.`, `vay.`) and the server sends every DNS packet to the right one
@@ -21,12 +26,6 @@ SSH · SSL · WebSocket · UDPGW · V2Ray inbounds (VLESS / Trojan · TCP, XHTTP
 - **How to set up your server:** a new page (link above "Powered by ReXUI") that shows step by step which records to add in Cloudflare (vpn, cdn, ns, t, slip, vay), with your own IP and domain filled in
 - **DNS users (V2Ray) are counted per device**, and the device limit works for them too
 - Fixes: inbound status ping (ms) shows again, SlowDNS with a payload, SSL / WS TLS now also work on IPv6
-
-## What was new in 2.0.3
-
-- **SlowDNS for SSH users:** SSH inside the DNS tunnel, for networks where only DNS works. In HTTP Custom or HTTP Injector pick SlowDNS (DNSTT), enter the nameserver and public key from the user details. One domain and port 53 carry both SSH (SlowDNS) and V2Ray (DNS users)
-- **Debian 13:** the DNS tunnel now installs there too (it was built in /tmp, which is small on Debian 13)
-- **Device count fixes:** CDN (Cloudflare) users are counted by their real IP, DNS users show 1+ when online (the tunnel hides each phone)
 
 ## Server setup (step by step)
 
@@ -228,7 +227,7 @@ Keep the panel record and the DNS tunnel records **grey**.
 menu
 ```
 
-A boxed menu, with the state of the panel and Xray at the bottom:
+A boxed menu like 3X-UI, with the state of the panel and Xray at the bottom:
 
 | Group | Options |
 |---|---|

@@ -1,5 +1,5 @@
 #!/bin/bash
-# ReXUI v2.0.5 installer
+# ReXUI v2.0.6 installer
 # Self-hosted SSH + Xray panel: SSH, SSL, SSH WebSocket (+TLS), UDPGW, Xray (VLESS XHTTP TLS / TCP TLS / Reality / XHTTP, Trojan), OpenVPN (TCP + HTTP proxy), Hysteria2 (UDP), WireGuard, DNS tunnel (dnstt) + V2Ray,
 # web panel with users, subscriptions, data and device limits, Telegram alerts, backups, 2FA, and a terminal menu.
 # Run as root on Ubuntu or Debian:  bash install.sh   (running it again updates ReXUI and keeps users and settings)
@@ -12,7 +12,7 @@ SSL_PORT=443; WS_PORT=8880; WSTLS_PORT=2083; UDPGW_PORT=7300; VWSTLS_PORT=8443; 
 LIB=/usr/local/lib/tunnel
 step(){ echo -e "\n\033[1;36m[$1/11]\033[0m $2"; }
 busy(){ if ss -tlnp | grep ":$1 " | grep -qv -e stunnel -e python3 -e xray -e squid -e openvpn -e haproxy; then echo "Port $1 is already in use:"; ss -tlnp | grep ":$1 "; exit 1; fi; }
-[ -f /etc/tunnel/config ] && . /etc/tunnel/config
+FRESH=1; [ -f /etc/tunnel/config ] && FRESH= && . /etc/tunnel/config
 if [ -z "$PANEL_PORT" ]; then
   PANEL_PORT=$(shuf -i 20000-59999 -n1)
   while ss -tln | grep -q ":$PANEL_PORT "; do PANEL_PORT=$(shuf -i 20000-59999 -n1); done
@@ -23,8 +23,15 @@ export DEBIAN_FRONTEND=noninteractive
 mkdir -p /etc/tunnel/cert $LIB
 
 step 1 "Packages"
-apt-get update -qq
-apt-get install -y -qq openssh-server stunnel4 fail2ban cmake build-essential git openssl curl cron python3 socat unzip iptables openvpn squid >/dev/null
+export NEEDRESTART_MODE=a NEEDRESTART_SUSPEND=1   # no "restart services?" questions on Ubuntu
+AO="-o DPkg::Lock::Timeout=300 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold"
+apt-get $AO update -qq || { sleep 5; apt-get $AO update -qq; }
+if [ -n "$FRESH" ]; then
+  echo "Updating the system first (apt upgrade, a few minutes on a new VPS)..."
+  apt-get $AO -y -qq upgrade >/dev/null 2>&1 || echo "WARNING: apt upgrade did not finish, going on with the install"
+fi
+apt-get $AO install -y -qq curl ca-certificates >/dev/null 2>&1 || true
+apt-get $AO install -y -qq openssh-server stunnel4 fail2ban cmake build-essential git openssl curl cron python3 socat unzip iptables openvpn squid >/dev/null
 apt-get install -y -qq haproxy >/dev/null 2>&1 || echo -e "\033[1;33mHAProxy could not be installed, 443 mode stays off (everything else works).\033[0m"
 [ -c /dev/net/tun ] || echo -e "\033[1;33mWARNING: /dev/net/tun is missing. OpenVPN needs TUN: enable it in your VPS control panel (OpenVZ / LXC) or ask your provider.\033[0m"
 
@@ -90,7 +97,7 @@ if [ ! -x /usr/local/bin/badvpn-udpgw ]; then
   cd /tmp && rm -rf badvpn
   git -c advice.detachedHead=false clone -q --depth 1 --branch 1.999.130 https://github.com/ambrop72/badvpn.git
   mkdir badvpn/build && cd badvpn/build
-  cmake .. -Wno-dev -DBUILD_NOTHING_BY_DEFAULT=1 -DBUILD_UDPGW=1 >/tmp/badvpn-build.log 2>&1 || { echo "BadVPN cmake failed, see /tmp/badvpn-build.log"; exit 1; }
+  cmake .. -Wno-dev -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DBUILD_NOTHING_BY_DEFAULT=1 -DBUILD_UDPGW=1 >/tmp/badvpn-build.log 2>&1 || { echo "BadVPN cmake failed, see /tmp/badvpn-build.log"; exit 1; }
   { make -j$(nproc) && make install; } >>/tmp/badvpn-build.log 2>&1 || { echo "BadVPN build failed, see /tmp/badvpn-build.log"; exit 1; }
   cd /
 fi
@@ -363,6 +370,71 @@ else
   rm -rf $HT
 fi
 
+echo "UDP Custom (HTTP Custom app): Hysteria v1.3.5 with the HTTP Custom login"
+UCM=/usr/local/lib/rexui/hy1-epro-v1   # holds the SHA-256 of our patched build
+if [ -x /usr/local/bin/hysteria1 ] && [ -f $UCM ] && [ "$(cat $UCM)" = "$(sha256sum /usr/local/bin/hysteria1 | awk '{print $1}')" ]; then echo "UDP Custom is installed"
+else
+  case $(uname -m) in x86_64) GA=amd64;; aarch64|arm64) GA=arm64;; *) GA=;; esac
+  UT=$(mktemp -d -p /var/tmp rexui-hy1.XXXXXX); mkdir -p $UT/tmp
+  GF=$( [ -n "$GA" ] && curl -fsSL --max-time 90 "https://go.dev/dl/?mode=json&include=all" 2>/dev/null | python3 -c "
+import json,sys
+for r in json.load(sys.stdin):
+    if r.get('version')!='go1.20.14': continue   # Hysteria v1 (quic-go 0.34) builds only with Go 1.20
+    for f in r['files']:
+        if f['os']=='linux' and f['arch']=='$GA' and f['kind']=='archive': print(f['filename'],f['sha256']); sys.exit()" 2>/dev/null || true)
+  if [ -n "$GF" ] && echo "Building UDP Custom from source (2-5 minutes)..." && curl -fsSL --max-time 600 -o $UT/go.tgz "https://go.dev/dl/${GF% *}" && [ "$(sha256sum $UT/go.tgz | awk '{print $1}')" = "${GF#* }" ] \
+     && tar -C $UT -xzf $UT/go.tgz && curl -fsSL --max-time 300 -o $UT/h.tgz "https://github.com/apernet/hysteria/archive/refs/tags/v1.3.5.tar.gz" \
+     && tar -C $UT -xzf $UT/h.tgz && python3 - $UT/hysteria-1.3.5/core/cs/server.go <<'UPATCH'
+import sys
+p=sys.argv[1]; s=open(p).read()
+o="""	var ch clientHello
+	err = struc.Unpack(stream, &ch)
+	if err != nil {
+		return nil, false, err
+	}"""
+n="""	var ch clientHello
+	if os.Getenv("HY1_EPRO_AUTH") == "1" {
+		// ReXUI: HTTP Custom "UDP Custom" sends [u16 user len][u16 pass len][user][pass]
+		var r maxRate
+		if err = struc.Unpack(stream, &r); err != nil {
+			return nil, false, err
+		}
+		hdr := make([]byte, 4)
+		if _, err = io.ReadFull(stream, hdr); err != nil {
+			return nil, false, err
+		}
+		ul, pl := int(binary.BigEndian.Uint16(hdr[0:2])), int(binary.BigEndian.Uint16(hdr[2:4]))
+		if ul > 1024 || pl > 1024 {
+			return nil, false, errors.New("invalid auth from client")
+		}
+		buf := make([]byte, ul+pl)
+		if _, err = io.ReadFull(stream, buf); err != nil {
+			return nil, false, err
+		}
+		auth := make([]byte, 0, ul+pl+1)
+		auth = append(auth, buf[:ul]...)
+		auth = append(auth, ':')
+		auth = append(auth, buf[ul:]...)
+		ch.Rate, ch.Auth = r, auth
+	} else {
+		err = struc.Unpack(stream, &ch)
+		if err != nil {
+			return nil, false, err
+		}
+	}"""
+if s.count(o)!=1 or '\t"crypto/tls"\n' not in s: sys.exit(1)
+s=s.replace(o,n).replace('\t"crypto/tls"\n','\t"crypto/tls"\n\t"encoding/binary"\n\t"io"\n\t"os"\n',1)
+open(p,'w').write(s)
+UPATCH
+  then
+    if (cd $UT/hysteria-1.3.5/app && env GOPATH=$UT/gp GOCACHE=$UT/gc GOTMPDIR=$UT/tmp GOTOOLCHAIN=local CGO_ENABLED=0 GOFLAGS= $UT/go/bin/go build -p 1 -trimpath -ldflags "-s -w" -o $UT/hysteria1 ./cmd >$UT/build.log 2>&1) \
+       && install -m 755 $UT/hysteria1 /usr/local/bin/hysteria1.new && mv -f /usr/local/bin/hysteria1.new /usr/local/bin/hysteria1; then
+      mkdir -p ${UCM%/*}; sha256sum /usr/local/bin/hysteria1 | awk '{print $1}' > $UCM; echo "UDP Custom installed"
+    else echo "WARNING: UDP Custom could not be built, run the installer again later. Last lines:"; tail -5 $UT/build.log 2>/dev/null; fi
+  else echo "WARNING: UDP Custom could not be downloaded (Go or the source), run the installer again later"; fi
+  rm -rf $UT
+fi
+
 # TUIC was tried in v1.6 builds and removed: clean up an old install
 if [ -f /etc/systemd/system/rexui-tuic.service ] || [ -x /usr/local/bin/tuic-server ]; then
   systemctl disable --now rexui-tuic >/dev/null 2>&1 || true
@@ -532,7 +604,7 @@ def sload():
        'btorrent':True,'bads':False,'warp':'off','wsites':'geosite:google,geosite:openai,geosite:netflix',
        'b25':True,'autodel':0,'tgtoken':'','tgchat':'','brand':'','tagline':'','accent':'teal',
        'health':True,'report':False,'rhour':9,'tgbackup':False,'reboot':'off','rbday':0,'rbtime':'04:00','announce':'','cname':'{user}-{proto}','flag':'','autoclean':True,'rports':{},'fsite':'off','ftitle':'','xauto':False,'ddns_dom':'','ddns_tok':'','ovhost':'','dns_ns':'','slip_ns':'','vay_ns':'','hy_bw':0,'cdn_dom':'','cdn_addr':'','perf':'balanced','h443':True,
-       'tgshare':False,'tgib':True,'pfix':False,'jsub':True,'jfrag':True,'jpk':'tlshello','jlen':'100-200','jint':'10-20','jnoise':False}
+       'tgshare':False,'tgib':True,'pfix':False,'jsub':True,'jfrag':True,'jpk':'tlshello','jlen':'100-200','jint':'10-20','jnoise':False,'bn_on':False,'bn_msg':''}
     try: s.update({k:v for k,v in json.loads(rd(SETF)).items() if k in s})
     except Exception: pass
     return s
@@ -918,6 +990,9 @@ def ssh_ips():
                 except Exception: ip=None
             out.setdefault(n,[]).append(ip or 'SSL')
     return out
+def dexp(days):
+    ts=int(time.time())+days*86400
+    return datetime.date.fromtimestamp(ts).isoformat(),ts
 def add_days(u,days):
     if u.get('fdays'): u['fdays']=min(3650,u['fdays']+days); return
     if u['exp']=='never': raise Err('This user has no expiry, days cannot be added')
@@ -944,7 +1019,7 @@ def mkuser(us,n,p,e,lim=0.0,sni='',host='',dev=2,rday=0,note='',**kw):
     if hasx(b) and b.get('ibs') is None: b['ibs']=[y['id'] for y in ib_load()]
     return b
 def rmuser(n):
-    ov_forget(n); ov_kill(n); hy_kick(n); WGON.pop(n,None); run('pkill','-KILL','-u',n); time.sleep(.3); run('userdel','-r',n); IPSEEN.pop(n,None)
+    ov_forget(n); ov_kill(n); hy_kick(n); uc_kick(n); WGON.pop(n,None); run('pkill','-KILL','-u',n); time.sleep(.3); run('userdel','-r',n); IPSEEN.pop(n,None)
 def trial_new(d=None):
     k=kindval((d or {}).get('kind','both'))
     with UL:
@@ -989,10 +1064,10 @@ def csv_import(d):
             r={str(k).strip().lower():str(v or '').strip() for k,v in r.items() if k}
             n=r.get('name','')
             try:
-                e=r.get('expiry','') or 'never'; fd=0
+                e=r.get('expiry','') or 'never'; fd=0; ts=0
                 m=re.fullmatch(r'first-use\+(\d{1,4})',e)
                 if m: fd=int(m[1]); e='never'
-                elif re.fullmatch(r'\d{1,4}',e): e='never' if e=='0' else (datetime.date.today()+datetime.timedelta(days=int(e))).isoformat()
+                elif re.fullmatch(r'\d{1,4}',e): e,ts=('never',0) if e=='0' else dexp(int(e))
                 elif e!='never':
                     try: datetime.date.fromisoformat(e)
                     except ValueError: raise Err('expiry must be YYYY-MM-DD, a number of days or never')
@@ -1003,7 +1078,7 @@ def csv_import(d):
                     return v
                 lim=num('data_limit_gb',0,100000); dev=num('devices',0,100,int); rday=num('reset_day',0,28,int); used=num('used_gb',0,1e7)
                 k_=kindval(r.get('type') or 'both')
-                b=mkuser(us,n,r.get('password') or secrets.token_urlsafe(8),e,lim,hostok(r.get('sni'),'SNI'),hostok(r.get('host'),'Host'),dev,rday,noteval(r),fdays=fd,rtarget=rtc(r.get('reality_target','')),rsni=rsni_val(r.get('reality_sni')),kind=k_)
+                b=mkuser(us,n,r.get('password') or secrets.token_urlsafe(8),e,lim,hostok(r.get('sni'),'SNI'),hostok(r.get('host'),'Host'),dev,rday,noteval(r),fdays=fd,expts=ts,rtarget=rtc(r.get('reality_target','')),rsni=rsni_val(r.get('reality_sni')),kind=k_)
                 b['down']=int(used*GB); ok.append(n)
             except Err as x: bad.append('Row %d (%s): %s'%(i,n or 'no name',x))
         usave(us)
@@ -1019,10 +1094,10 @@ def uapi(a,d):
             dev=ival(d,'dev',0,100,2); rday=ival(d,'rday',0,28,0); first=bool(d.get('first')) and days>0
             if k=='wg': dev=1
             sni=hostok(d.get('sni'),'SNI'); host=hostok(d.get('host'),'Host'); note=noteval(d); rt=rtarget_val(d.get('rtarget')); rs=rsni_val(d.get('rsni'))
-            e='never' if days==0 or first else (datetime.date.today()+datetime.timedelta(days=days)).isoformat()
+            e,ts=('never',0) if days==0 or first else dexp(days)
             ca=hostok(d.get('cdn'),'CDN address')
             ib=ibs_val(d.get('ibs')); uv=uuidval(d.get('uuid'),us,n)   # check before the system user is made
-            mkuser(us,n,p,e,lim,sni,host,dev,rday,note,fdays=days if first else 0,rtarget=rt,rsni=rs,kind=k)
+            mkuser(us,n,p,e,lim,sni,host,dev,rday,note,fdays=days if first else 0,expts=ts,rtarget=rt,rsni=rs,kind=k)
             if ca: us[-1]['cdn']=ca
             if kind(us[-1]) in ('v2ray','both'): us[-1]['ibs']=ib
             if uv and kind(us[-1]) in ('v2ray','both','dns'): us[-1]['uuid']=uv
@@ -1045,12 +1120,12 @@ def uapi(a,d):
                 u['exp']='never'; u['fdays']=0; u.pop('expts',None); setexp(n,'never')
             elif em=='set':
                 if days<1: raise Err('Type how many days, from today')
-                u['fdays']=0; u.pop('expts',None); u['exp']=(datetime.date.today()+datetime.timedelta(days=days)).isoformat(); setexp(n,u['exp'])
+                u['fdays']=0; u['exp'],u['expts']=dexp(days); setexp(n,u['exp'])
             elif days: add_days(u,days)
             if p:
                 if run('chpasswd',inp='%s:%s\n'%(n,p)).returncode: raise Err('Could not change the password')
                 u['pw']=p
-            if p and hashy(u): hy_kick(n)
+            if p and hashy(u): hy_kick(n); uc_kick(n)
             if rday!=u.get('rday',0): u['lreset']=today()[:7]
             u['lim'],u['sni'],u['host'],u['dev'],u['rday']=lim,sni,host,dev,rday
             if 'note' in d: u['note']=noteval(d)
@@ -1069,12 +1144,12 @@ def uapi(a,d):
             except KeyError: pass
             collect(True)   # save the usage counted so far under the old name
             us=uload(); u=next(x for x in us if x['name']==n)
-            hy_kick(n); run('pkill','-KILL','-u',n); time.sleep(.2)
+            hy_kick(n); uc_kick(n); run('pkill','-KILL','-u',n); time.sleep(.2)
             r=run('usermod','-l',nn,'-d','/home/'+nn,'-m',n)
             if r.returncode: raise Err('Could not rename: '+r.stderr.strip()[-120:])
             run('groupmod','-n',nn,n)
             u['name']=nn
-            for D_ in (IPSEEN,SPD,LSEEN,UACC,XACT,HYON,WGON,SACT):
+            for D_ in (IPSEEN,SPD,LSEEN,UACC,XACT,HYON,WGON,SACT,UCON,UCIPS,UCACT):
                 if n in D_: D_[nn]=D_.pop(n)
             usave(us); res={'ok':1,'name':nn}
             enforce(); xray_apply(); ssh_rules(True); return res
@@ -1271,7 +1346,7 @@ def detail(n):
     return {'name':u['name'],'pw':u['pw'],'uuid':u['uuid'],'exp':u['exp'],'lim':u['lim'],'used':u['up']+u['down'],'up':u['up'],'down':u['down'],
             'sni':u['sni'],'host':u['host'],'rtarget':u.get('rtarget',''),'rsni_u':u.get('rsni',''),'cdn':u.get('cdn',''),'rt':ureal(u,s)[0],'rport':rport(ureal(u,s)[0],s),'ibs':u.get('ibs'),'st':ustate(u),'created':u.get('created',''),'dev':u.get('dev',0),'rday':u.get('rday',0),
             'note':u.get('note',''),'hist':hist30(u),'fdays':u.get('fdays',0),'trial':u.get('trial',False),'expts':u.get('expts',0),'reason':u.get('reason',''),'kind':kind(u),
-            'ssh':ssh_on().get(u['name'],0),'sips':ssh_ips().get(u['name'],[]),'ips':xips_on(u['name']),'ovpn':ov_info(u),'hy2':hy_info(u),'wg':wg_info(u),'dns':dns_info(u),'sdns':sdns_info(u),'pays':[{'name':p['name'],'mode':p['mode'],'note':p.get('note',''),'text':pay_render(p)} for p in pay_load() if p.get('show') and hassh(u)],'sub':sub_url(u),'jsub':sub_url(u)+'/json' if hasx(u) and sload().get('jsub',True) else '','links':[dict({'name':l[0],'url':l[1]},**({'alt':l[2]} if len(l)>2 and l[2] else {}),**({'json':json_cfg(l[1])} if l[1].startswith(('vless://','trojan://','vmess://')) else {})) for l in links(u)],
+            'ssh':ssh_on().get(u['name'],0),'sips':ssh_ips().get(u['name'],[]),'ips':xips_on(u['name']),'ovpn':ov_info(u),'hy2':hy_info(u),'uc':uc_info(u),'wg':wg_info(u),'dns':dns_info(u),'sdns':sdns_info(u),'pays':[{'name':p['name'],'mode':p['mode'],'note':p.get('note',''),'text':pay_render(p)} for p in pay_load() if p.get('show') and hassh(u)],'sub':sub_url(u),'jsub':sub_url(u)+'/json' if hasx(u) and sload().get('jsub',True) else '','links':[dict({'name':l[0],'url':l[1]},**({'alt':l[2]} if len(l)>2 and l[2] else {}),**({'json':json_cfg(l[1])} if l[1].startswith(('vless://','trojan://','vmess://')) else {})) for l in links(u)],
             'addr':a,'whost':u['host'] or s['host'] or ci['domain'] or a,'path':s['path'],'rsni':s['rsni'],
             'plaindomain':bool((s['addr'] and re.search('[a-z]',s['addr'])) or ci['domain']),
             'ports':dict({k:str(P(k,d)) for k,d in (('SSH_PORT',22),('UDPGW_PORT',7300))},**{k:str(v) for k,v in h_uports(u)[0].items()}),
@@ -1685,13 +1760,24 @@ QUICK=[('q1','VLESS TCP Vision TLS',20001,{'proto':'vless','net':'tcp','sec':'tl
        ('q4','VLESS XHTTP Reality',20004,{'proto':'vless','net':'xhttp','sec':'reality','path':'/rxxh'}),
        ('q5','VLESS XHTTP TLS stream-up',20005,{'proto':'vless','net':'xhttp','sec':'tls','path':'/rxsu','xmode':'stream-up'}),
        ('q6','Trojan WS TLS',20006,{'proto':'trojan','net':'ws','sec':'tls','path':'/rxtr'}),
-       ('q7','Trojan HTTPUpgrade TLS',20007,{'proto':'trojan','net':'httpupgrade','sec':'tls','path':'/rxth'})]
+       ('q7','Trojan HTTPUpgrade TLS',20007,{'proto':'trojan','net':'httpupgrade','sec':'tls','path':'/rxth'}),
+       ('q8','VLESS Reality Vision',20008,{'proto':'vless','net':'tcp','sec':'reality','flow':'vision'}),
+       ('q9','VLESS TCP TLS',20009,{'proto':'vless','net':'tcp','sec':'tls'}),
+       ('q10','VLESS XHTTP TLS',20010,{'proto':'vless','net':'xhttp','sec':'tls','path':'/rxxt'}),
+       ('q11','VLESS XHTTP (no TLS)',20011,{'proto':'vless','net':'xhttp','sec':'none','path':'/rxxn'}),
+       ('q12','VLESS WS (no TLS)',20012,{'proto':'vless','net':'ws','sec':'none','path':'/rxwn'}),
+       ('q13','VLESS HTTPUpgrade (no TLS)',20013,{'proto':'vless','net':'httpupgrade','sec':'none','path':'/rxhn'}),
+       ('q14','Trojan TCP TLS',20014,{'proto':'trojan','net':'tcp','sec':'tls'}),
+       ('q15','Trojan XHTTP TLS',20015,{'proto':'trojan','net':'xhttp','sec':'tls','path':'/rxtx'})]
+def ib_sig(x):
+    """What kind of inbound this is (same kind = the 1-click set does not add it twice)."""
+    net=x.get('net'); return (x.get('proto'),net,x.get('sec'),x.get('flow') or '' if net=='tcp' else '',(x.get('xmode') or 'auto') if net=='xhttp' else '',bool(x.get('cdn')))
 QOFF={'on':False,'dest':['http','tls'],'ro':False}
 def ib_quick(L):
     """Add the 1-click inbounds that are missing. Ports that are taken move to the next free one."""
-    have={x.get('qk') for x in L}; add=[]; skip=[]; rs=sload()['rsni']; r_ok=None
+    have={x.get('qk') for x in L}; kinds={ib_sig(x) for x in L}; add=[]; skip=[]; rs=sload()['rsni']; r_ok=None
     for k,n,p,d in QUICK:
-        if k in have: continue
+        if k in have or ib_sig(d) in kinds: continue
         x=dict(d,name=n,on=True,b='',qk=k,sniff=QOFF)
         if x['sec']=='reality':
             x['sni']=rs
@@ -1702,7 +1788,7 @@ def ib_quick(L):
             try: o=ib_check(dict(x,port=pt),L+add); break
             except Err as e: last=str(e)
         else: skip.append(n+' ('+last+')'); continue
-        o['id']='i'+secrets.token_hex(4); o['b']=''; o['qk']=k; add.append(o)
+        o['id']='i'+secrets.token_hex(4); o['b']=''; o['qk']=k; add.append(o); kinds.add(ib_sig(o))
     return add,skip
 def ib_api(a,d):
     with IBL:
@@ -2065,8 +2151,11 @@ def collect(flush=False):
     except Exception as e: log('hysteria poll:',repr(e))
     try: wg_poll()
     except Exception as e: log('wireguard poll:',repr(e))
-    op=dict(OVPEND); OVPEND.clear(); hp_=dict(HYPEND); HYPEND.clear(); wp_=dict(WGPEND); WGPEND.clear()
+    try: uc_poll()
+    except Exception as e: log('udp custom poll:',repr(e))
+    op=dict(OVPEND); OVPEND.clear(); hp_=dict(HYPEND); HYPEND.clear(); wp_=dict(WGPEND); WGPEND.clear(); up_=dict(UCPEND); UCPEND.clear()
     tr_proto('Hysteria2',sum(v['up'] for v in hp_.values()),sum(v['down'] for v in hp_.values()))
+    tr_proto('UDP Custom',sum(v['up'] for v in up_.values()),sum(v['down'] for v in up_.values()))
     tr_proto('WireGuard',sum(v['up'] for v in wp_.values()),sum(v['down'] for v in wp_.values()))
     tr_proto('SSH',sum(v['up'] for v in PEND.values()),sum(v['down'] for v in PEND.values()))
     tr_proto('OpenVPN',sum(v['up'] for v in op.values()),sum(v['down'] for v in op.values()))
@@ -2081,7 +2170,7 @@ def collect(flush=False):
             SACT[n]=now
             e=UACC.setdefault(n,[0,0]); e[0]+=v['up']; e[1]+=v['down']; t_=tick.setdefault(n,[0,0]); t_[0]+=v['up']; t_[1]+=v['down']
     PEND.clear()
-    for src in (xs,op,hp_,wp_):
+    for src in (xs,op,hp_,wp_,up_):
         for n,v in src.items():
             if v and (v['up'] or v['down']):
                 e=UACC.setdefault(n,[0,0]); e[0]+=v['up']; e[1]+=v['down']; t_=tick.setdefault(n,[0,0]); t_[0]+=v['up']; t_[1]+=v['down']
@@ -2099,7 +2188,7 @@ def collect(flush=False):
             if not z: continue
             u['up']+=z[0]; u['down']+=z[1]; u['seen']=int(now); ch=True
             if u.get('fdays'):
-                u['exp']=(datetime.date.today()+datetime.timedelta(days=u['fdays'])).isoformat(); u['fdays']=0; setexp(u['name'],u['exp']); log('first use, expiry starts:',u['name'],u['exp'])
+                u['exp'],u['expts']=dexp(u['fdays']); u['fdays']=0; setexp(u['name'],u['exp']); log('first use, expiry starts:',u['name'],u['exp'])
             h=u.setdefault('hist',{}); e=h.setdefault(today(),[0,0]); e[0]+=z[0]; e[1]+=z[1]
             if len(h)>31:
                 for k in sorted(h)[:-31]: h.pop(k)
@@ -2124,6 +2213,8 @@ def enforce():
         except Exception as e: log('openvpn enforce:',repr(e))
         try: hy_enforce(us)
         except Exception as e: log('hysteria enforce:',repr(e))
+        try: uc_enforce(us)
+        except Exception as e: log('udp custom enforce:',repr(e))
         try:
             if any([wg_fill(u,us) for u in us if haswg(u)]): usave(us)
             wg_enforce(us)
@@ -2172,7 +2263,7 @@ def bans_apply(force=False):
     BANSET[0]=cur
 def shared(ip,n): return any(ip in v for m,v in IPSEEN.items() if m!=n)
 def kick(n):
-    ov_kill(n); hy_kick(n); wg_kick(n); run('pkill','-KILL','-u',n); now=time.time()
+    ov_kill(n); hy_kick(n); uc_kick(n); wg_kick(n); run('pkill','-KILL','-u',n); now=time.time()
     for ip in list(IPSEEN.get(n,{})):
         if not shared(ip,n): BANS[ip]=max(BANS.get(ip,0),now+60)
     IPSEEN.pop(n,None); bans_apply()
@@ -2206,7 +2297,7 @@ def dblk_write():
 def online():
     ss=ssh_on(); si=ssh_ips(); out=[]
     for u in uload():
-        n=u['name']; ips=xips_on(n); s=ss.get(n,0); ov=[{'ip':c['ip'],'since':c['since']} for c in OVON.get(n,[])]; hy=HYON.get(n,0); wg=WGON.get(n)
+        n=u['name']; ips=xips_on(n); s=ss.get(n,0); ov=[{'ip':c['ip'],'since':c['since']} for c in OVON.get(n,[])]; hy=HYON.get(n,0)+UCON.get(n,0); wg=WGON.get(n)
         if s or ips or ov or hy or wg: out.append({'name':n,'ssh':s,'sips':si.get(n,[]),'ips':ips,'ov':ov,'hy':hy,'wg':wg['ip'] if wg else '','dev':u.get('dev',0),'kind':kind(u)})
     return out
 
@@ -2647,7 +2738,7 @@ def hy_set(d):
     try: v=int(float(d.get('hy_bw') or 0))
     except (TypeError,ValueError): raise Err('Speed must be a number')
     if not 0<=v<=10000: raise Err('Speed must be 0 to 10000 Mbps')
-    s=sload(); s['hy_bw']=v; wjson(SETF,s,0o600); hy_setup(); return {'ok':1}
+    s=sload(); s['hy_bw']=v; wjson(SETF,s,0o600); hy_setup(); uc_setup(); return {'ok':1}
 def hy_poll():
     if not hy_on(): return
     t=hy_api('/traffic?clear=1')
@@ -2711,11 +2802,202 @@ def hy_info(u):
     if not hashy(u): return None
     h=hyhop(); return {'on':hy_on(),'port':hyport(),'hop':'%d-%d'%h if h else '','online':HYON.get(u['name'],0)}
 
+# ---------- SSH banner (shown by HTTP Custom / HTTP Injector when an SSH user connects) ----------
+BNF=T+'/banner.txt'; BNC='/etc/ssh/sshd_config.d/10-rexui-banner.conf'
+BNHEAD=('<br><font size="5"><b>🚀 <font color="#0ea5e9">R</font><font color="#14b8a6">e</font><font color="#22c55e">X</font>'
+        '<font color="#eab308">U</font><font color="#f97316">I</font> <font color="#8b5cf6">Panel</font> 🚀</b></font><br>'
+        '<font color="#94a3b8">Free &amp; open source VPN panel</font><br>'
+        '<font color="#3b82f6">github.com/chaliraza777/ReXUI</font><br>')
+def bn_text(s=None):
+    s=s or sload(); t=BNHEAD
+    m=str(s.get('bn_msg') or '').strip()
+    m=re.sub(r'(?i)<(?!/?(?:font|b|i|u|br|small|big|center|strong|em)\b)[^>]*>','',m)   # only simple formatting tags
+    if s.get('bn_on') and m: t+='<br>'+'<br>\n'.join(m.splitlines())+'<br>'
+    return t+'\n'
+def bn_apply():
+    ch=wtext(BNF,bn_text(),0o644)
+    if not os.path.isdir('/etc/ssh/sshd_config.d'): return
+    ch|=wtext(BNC,'# ReXUI: SSH banner (panel → SSH Users → SSH Banner)\nBanner %s\n'%BNF,0o644)
+    if ch and shutil.which('sshd') and run('sshd','-t').returncode==0:
+        if run('systemctl','reload','ssh').returncode: run('systemctl','reload','sshd')
+def bn_save(d):
+    m=str(d.get('msg','')).replace('\r','')
+    m=''.join(c for c in m if c=='\n' or c=='\t' or ord(c)>=32)
+    if len(m)>2000: raise Err('The message is too long (2000 characters max)')
+    s=sload(); s['bn_on']=bool(d.get('on')); s['bn_msg']=m; wjson(SETF,s,0o600); bn_apply(); return {'ok':1}
+
+# ---------- UDP Custom (HTTP Custom app "UDP Custom" mode, open-source Hysteria v1) ----------
+# Same users as Hysteria2 (UDP Custom Users). App format: SERVER:1-65535@user:pass
+UCD=T+'/udpc'; UCBIN='/usr/local/bin/hysteria1'; UCOBFS='2023@ePro.Dev.Team'
+UCAUTH=('127.0.0.1',10088); UCMET='127.0.0.1:10089'; UCL=threading.Lock()
+UCON={}; UCIPS={}; UCLAST={}; UCPEND={}; UCACT={}; UCFAIL={}; UCST={'rules':None,'rt':0,'kick':0,'unk':''}
+def uc_on(): return os.path.exists(UCBIN)
+def ucport(): return P('UC_PORT',36712)
+def uc_conf():
+    s=sload(); bw=int(s.get('hy_bw') or 0)
+    c={'listen':':%d'%ucport(),'cert':UCD+'/cert.crt','key':UCD+'/key.key','obfs':UCOBFS,'alpn':'h3','acl':UCD+'/acl.txt',
+       'prometheus_listen':UCMET,'auth':{'mode':'external','config':{'http':'http://%s:%d/%s/auth'%(UCAUTH[0],UCAUTH[1],hy_secret('uc.token'))}}}
+    if bw>0: c['up_mbps']=c['down_mbps']=bw
+    return json.dumps(c,indent=1)+'\n'
+def uc_acl():
+    g=P('UDPGW_PORT',7300); s=sload()
+    L=['# ReXUI UDP Custom ACL. Made by the panel, changes are overwritten.','direct cidr 127.0.0.1/32 tcp/%d'%g,'direct cidr 127.0.0.1/32 udp/%d'%g]
+    L+=['block cidr '+x for x in ('127.0.0.0/8','10.0.0.0/8','172.16.0.0/12','192.168.0.0/16','169.254.0.0/16','100.64.0.0/10','::1/128','fc00::/7','fe80::/10')]
+    if s['b25']: L+=['block all tcp/25','block all tcp/465','block all tcp/587']
+    return '\n'.join(L)+'\n'
+def uc_setup(restart=True):
+    if not uc_on(): return
+    with UCL:
+        os.makedirs(UCD,exist_ok=True); os.chmod(UCD,0o700)
+        c,k=CD+'/xray.crt',CD+'/xray.key'
+        if not (os.path.exists(c) and os.path.exists(k)): c,k=XSC,XSK
+        ch=wtext(UCD+'/cert.crt',rd(c),0o600)|wtext(UCD+'/key.key',rd(k),0o600)|wtext(UCD+'/acl.txt',uc_acl())|wtext(UCD+'/config.json',uc_conf())
+        if ch and restart: run('systemctl','restart','rexui-udpc')
+    if run('sh','-c','command -v ufw >/dev/null && ufw status | grep -q "Status: active"').returncode==0: run('ufw','allow','%d/udp'%ucport())
+    uc_rules(True)
+def uc_excl():
+    """Public UDP ports that belong to something else: they keep working, everything else goes to UDP Custom."""
+    ex={53,ucport()}
+    r=run('ss','-ulnH')
+    for l in (r.stdout or '').splitlines():
+        f=l.split()
+        if len(f)<4: continue
+        a=f[3]; h,_,pt=a.rpartition(':')
+        if h.strip('[]').split('%')[0] in ('127.0.0.1','::1') or h.startswith('127.'): continue
+        try: ex.add(int(pt))
+        except ValueError: pass
+    if hy_on(): ex.add(hyport())
+    if wg_on(): ex.add(wgport())
+    return sorted(x for x in ex if 0<x<65536)
+def uc_rules(force=False):
+    if not uc_on() or not shutil.which('iptables'): return
+    ex=uc_excl(); h=hyhop() if hy_on() else None; key=(tuple(ex),h,ucport())
+    if not force and key==UCST['rules'] and run('iptables','-w','-t','nat','-C','PREROUTING','-j','REXUI_UDPC').returncode==0: return
+    for f in FAM:
+        i=lambda *a:run(f,'-w','-t','nat',*a)
+        i('-N','REXUI_UDPC'); i('-F','REXUI_UDPC')
+        for x in ex: i('-A','REXUI_UDPC','-p','udp','--dport',str(x),'-j','RETURN')
+        if h: i('-A','REXUI_UDPC','-p','udp','--dport','%d:%d'%h,'-j','RETURN')
+        i('-A','REXUI_UDPC','-p','udp','-m','addrtype','--dst-type','LOCAL','-j','REDIRECT','--to-ports',str(ucport()))
+        if i('-C','PREROUTING','-j','REXUI_UDPC').returncode: i('-A','PREROUTING','-j','REXUI_UDPC')
+    UCST['rules']=key
+def uc_purge():
+    for f in FAM:
+        i=lambda *a:run(f,'-w','-t','nat',*a)
+        while i('-D','PREROUTING','-j','REXUI_UDPC').returncode==0: pass
+        i('-F','REXUI_UDPC'); i('-X','REXUI_UDPC')
+def uc_parse(b):
+    """Every way the app may send the login. Returns [(name, password), ...]."""
+    out=[]
+    try: t=b.decode('utf-8')
+    except UnicodeDecodeError: t=''
+    if ':' in t: n,_,p=t.partition(':'); out.append((n,p))
+    for w in (2,1):
+        try:
+            i=0; a=int.from_bytes(b[i:i+w],'big'); i+=w; n=b[i:i+a]; i+=a
+            c=int.from_bytes(b[i:i+w],'big'); i+=w; p=b[i:i+c]
+            if a and len(n)==a and len(p)==c and i+c==len(b): out.append((n.decode('utf-8','strict'),p.decode('utf-8','strict')))
+        except (UnicodeDecodeError,ValueError): pass
+    return out
+def uc_name(raw):
+    us={u['name']:u for u in uload()}
+    for n,p in uc_parse(raw):
+        u=us.get(n)
+        if u and hashy(u) and p and hmac.compare_digest(p.encode(),str(u.get('pw','')).encode()): return n,u
+    return None,None
+def uc_auth(d):
+    try: raw=base64.b64decode(str(d.get('payload','')),validate=False)
+    except Exception: raw=b''
+    ip=str(d.get('addr','')).rsplit(':',1)[0].strip('[]'); now=time.time()
+    f=UCFAIL.get(ip,[0,0])
+    if now>f[1]: f=[0,0]
+    if f[0]>=20: return {'ok':False,'msg':'too many tries'}
+    n,u=uc_name(raw)
+    if not u or ustate(u)!='active':
+        if not n and not uc_parse(raw):
+            h=raw[:48].hex()
+            if h!=UCST['unk']: UCST['unk']=h; log('udp custom: login in an unknown format:',h)
+        UCFAIL[ip]=[f[0]+1,now+600]; return {'ok':False,'msg':'wrong user or password'}
+    lim=int(u.get('dev',0) or 0); ips=UCIPS.setdefault(n,{})
+    for k in [k for k,t in ips.items() if now-t>180]: ips.pop(k,None)
+    if lim and ip not in ips and len(ips)>=lim: return {'ok':False,'msg':'device limit'}
+    ips[ip]=now; UCACT[n]=now
+    try: m=bn_text().strip()   # the SSH banner, so HTTP Custom can show it for UDP Custom too
+    except Exception: m='ok'
+    return {'ok':True,'msg':m or 'ok'}
+class UcAuthH(BaseHTTPRequestHandler):
+    def log_message(self,*a): pass
+    def do_POST(self):
+        try:
+            if self.path!='/%s/auth'%hy_secret('uc.token'): raise ValueError
+            n=int(self.headers.get('Content-Length',0) or 0)
+            if n>4096: raise ValueError
+            r=uc_auth(json.loads(self.rfile.read(n) or b'{}'))
+        except Exception: r={'ok':False,'msg':'error'}
+        b=json.dumps(r).encode(); self.send_response(200)
+        self.send_header('Content-Type','application/json'); self.send_header('Content-Length',str(len(b))); self.end_headers(); self.wfile.write(b)
+def uc_auth_server():
+    class S(ThreadingHTTPServer): daemon_threads=True; allow_reuse_address=True
+    try: S(UCAUTH,UcAuthH).serve_forever()
+    except OSError as e: log('udp custom auth server:',e)
+METRE=re.compile(r'^hysteria_(traffic_uplink_bytes_total|traffic_downlink_bytes_total|active_conn)\{auth="([A-Za-z0-9+/=]*)"\}\s+([0-9.eE+]+)$')
+def uc_poll():
+    if not uc_on(): return
+    now=time.time()
+    if now-UCST['rt']>300: UCST['rt']=now; uc_rules()
+    try:
+        with urllib.request.urlopen('http://'+UCMET+'/metrics',timeout=4) as r: t=r.read().decode('utf-8','replace')
+    except Exception: return
+    cur={}
+    for l in t.splitlines():
+        m=METRE.match(l.strip())
+        if m: cur.setdefault(m[2],{})[m[1]]=int(float(m[3]))
+    if not UCST.get('base'):   # first look after the panel starts: old counters were counted before, only remember them
+        UCST['base']=True
+        for a,v in cur.items(): UCLAST[a]=(v.get('traffic_uplink_bytes_total',0),v.get('traffic_downlink_bytes_total',0))
+        return
+    names={}
+    for a,v in cur.items():
+        try: raw=base64.b64decode(a)
+        except Exception: continue
+        n=names.get(a)
+        if n is None:
+            n=next((x for x,p in uc_parse(raw)),'')
+            names[a]=n
+        if not n: continue
+        up,dn=v.get('traffic_uplink_bytes_total',0),v.get('traffic_downlink_bytes_total',0)
+        lu,ld=UCLAST.get(a,(0,0)); du=up-lu if up>=lu else up; dd=dn-ld if dn>=ld else dn; UCLAST[a]=(up,dn)
+        if du or dd: e=UCPEND.setdefault(n,{'up':0,'down':0}); e['up']+=du; e['down']+=dd; UCACT[n]=now
+        if v.get('active_conn',0)>0: UCACT[n]=now
+    UCON.clear()
+    for n,ips in list(UCIPS.items()):
+        if now-UCACT.get(n,0)<120:
+            for k in ips: ips[k]=now
+        for k in [k for k,t in ips.items() if now-t>180]: ips.pop(k,None)
+        if ips and now-UCACT.get(n,0)<120: UCON[n]=len(ips)
+        if not ips: UCIPS.pop(n,None)
+def uc_enforce(us):
+    t=today(); live={n for n in UCON}
+    m={u['name']:u for u in us}
+    bad=[n for n in live if n not in m or not hashy(m[n]) or ustate(m[n],t)!='active']
+    if bad and time.time()-UCST['kick']>60:
+        UCST['kick']=time.time(); [UCIPS.pop(n,None) for n in bad]; [UCON.pop(n,None) for n in bad]
+        run('systemctl','restart','rexui-udpc'); log('udp custom: restarted to disconnect',', '.join(bad))
+def uc_kick(*names):
+    if uc_on() and any(UCON.get(n) for n in names):
+        for n in names: UCIPS.pop(n,None); UCON.pop(n,None)
+        run('systemctl','restart','rexui-udpc')
+def uc_line(u,s=None):
+    s=s or sload(); a=pub_addr(s); return '%s:1-65535@%s:%s'%(a,u['name'],u.get('pw',''))
+def uc_info(u):
+    if not hashy(u): return None
+    return {'on':uc_on(),'port':ucport(),'line':uc_line(u),'online':UCON.get(u['name'],0)}
+
 # ---------- WireGuard (own user type) ----------
 WGD=T+'/wg'; WGIF='rxwg'; WGNET='10.66.0.0/16'; WGL=threading.Lock(); WGPREV={}; WGPEND={}; WGON={}; WGKICK={}; WGST={'cfg':None}
 def fail_clean():
     now=time.time()
-    for D_ in (FAIL,HYFAIL,SPFAIL):
+    for D_ in (FAIL,HYFAIL,SPFAIL,UCFAIL):
         for k in [k for k,v in list(D_.items()) if v[1] and v[1]<now]: D_.pop(k,None)
         if len(D_)>20000:
             for k in sorted(D_,key=lambda k:D_[k][1])[:len(D_)-20000]: D_.pop(k,None)
@@ -3150,9 +3432,13 @@ def port_list():
     L.append(('Fake website','',80,'tcp'))
     if ov_on(): L+=[('OpenVPN','OVPN1_PORT',1194,'tcp'),('OpenVPN','OVPN2_PORT',110,'tcp'),('HTTP proxy (OpenVPN)','SQUID_PORT',3128,'tcp')]
     if hy_on(): L+=[('Hysteria2','HY_PORT',443,'udp')]
+    if uc_on(): L+=[('UDP Custom','UC_PORT',36712,'udp')]
     if wg_on(): L+=[('WireGuard','WG_PORT',51820,'udp')]
     if (dns_on() and s.get('dns_ns')) or any(fd_on(k) and s.get(FDT[k]['key']) for k in FDT): L+=[('DNS tunnel','',53,'udp')]
     if h_on(): L=[(('443 mode: SSL and all TLS' if n=='SSH SSL' else '80 mode: WS, XHTTP, website' if n=='Fake website' else n),k,d,pr) for n,k,d,pr in L]
+    if h_on():
+        try: L+=[('80 mode: extra HTTP port','',x,'tcp') for x in h_extra()]
+        except Exception: pass
     return [(n,(P(k,d) if k else d),pr) for n,k,d,pr in L]
 def ss_listeners():
     """{(proto,port): 'program'} for everything listening on the server (not only on 127.0.0.1)."""
@@ -3475,6 +3761,15 @@ def h_pem():
     c,k=CD+'/xray.crt',CD+'/xray.key'
     if not (os.path.exists(c) and os.path.exists(k)): c,k=XSC,XSK
     return rd(c).strip()+'\n'+rd(k).strip()+'\n'
+ACMEALPN=47443   # acme.sh --alpn listens here while it gets a certificate
+HXTRA=(8080,8880,2052,2082,2086,2095)   # Cloudflare HTTP ports: in 443 mode they work like port 80 (SSH WS, V2Ray WS, XHTTP)
+def h_extra():
+    """Extra port-80 ports HAProxy may take: not used by a ReXUI service, an inbound, or another program."""
+    used={P(k,0) for k in E if k.endswith('_PORT')}|{P(k,d) for k,d in (('WS_PORT',8880),('VWS_PORT',8080),('WSTLS_PORT',2083),('VWSTLS_PORT',8443),('VTCP_PORT',2053),('REALITY_PORT',8444),('TROJAN_PORT',2096))}
+    if HQ.get('noxtra'): return []
+    used|={x.get('port') for x in ib_load()}
+    L=ss_listeners()
+    return [p for p in HXTRA if p not in used and L.get(('tcp',p),'haproxy')=='haproxy']
 def h_cfg():
     s=sload(); fs=s['fsite']!='off'
     v6=os.path.exists('/proc/net/if_inet6') and rd('/proc/sys/net/ipv6/conf/all/disable_ipv6').strip()!='1'
@@ -3492,8 +3787,10 @@ def h_cfg():
        # wait for the whole TLS hello (big hellos come in 2 packets) so the SNI is always seen; anything that is not TLS goes on at once
        '    tcp-request content accept if { req.ssl_hello_type 1 } { req.payload_lv(3,2) -m found }',
        '    tcp-request content accept if !{ req.payload(0,1) -m bin 16 } { req.len ge 3 }']
-    L+=['    use_backend rx_tls if { req.ssl_hello_type 1 }','    default_backend rx_plain','',
-        'frontend rx80','    '+bind(80),'    tcp-request inspect-delay 3s',
+    L+=(['    use_backend rx_acme if { req.ssl_hello_type 1 } { req.ssl_alpn -m str acme-tls/1 }'] if not HQ.get('noalpn') else [])+[   # Let's Encrypt check on 443 (port 80 closed)
+        '    use_backend rx_tls if { req.ssl_hello_type 1 }','    default_backend rx_plain','',
+        *(['backend rx_acme','    server a 127.0.0.1:%d'%ACMEALPN,''] if not HQ.get('noalpn') else []),
+        'frontend rx80','    '+bind(80),*['    '+bind(p) for p in h_extra()],'    tcp-request inspect-delay 3s',
         '    tcp-request content accept if { req.ssl_hello_type 1 } { req.payload_lv(3,2) -m found }',
         '    tcp-request content accept if !{ req.payload(0,1) -m bin 16 } { req.len ge 3 }',
         '    use_backend rx_tls if { req.ssl_hello_type 1 }','    default_backend rx_plain','',
@@ -3571,6 +3868,8 @@ def h_write():
     wtext(HAPEM,pem,0o600)
     tmp=HAC+'.rexui-new'; wtext(tmp,cfg,0o644)
     r=run('haproxy','-c','-f',tmp,t=30)
+    if r.returncode and not HQ.get('noalpn'):   # an old HAProxy may not know req.ssl_alpn: try once without the port 443 certificate check
+        HQ['noalpn']=True; os.remove(tmp); log('443 mode: HAProxy refused the config, trying without the ALPN certificate check'); return h_write()
     if r.returncode:
         os.remove(tmp); out=[x for x in (r.stdout+r.stderr).splitlines() if 'ALERT' in x or 'error' in x.lower()]
         return 'HAProxy did not accept the config: '+((out or ['unknown error'])[-1].strip()[-200:])
@@ -3637,6 +3936,8 @@ def h_apply(want=None,why=''):
         time.sleep(1.5)
         if r.returncode or run('systemctl','is-active','--quiet','haproxy').returncode:
             HQ['err']='HAProxy did not start: '+(run('journalctl','-u','haproxy','-n','3','--no-pager','-o','cat').stdout.strip().replace('\n',' ')[-200:] or 'unknown error')
+            if not HQ.get('noxtra') and h_extra():
+                HQ['noxtra']=True; log('443 mode: extra HTTP ports left out,',HQ['err']); return h_apply(True,'retry without extra ports')
             return h_apply(False,'start failed')
         bad=h_selftest()
         if bad: time.sleep(5); bad=h_selftest()
@@ -3644,6 +3945,7 @@ def h_apply(want=None,why=''):
             HQ['err']='443 mode turned itself off because a check failed: '+'; '.join(bad)
             activity('server',HQ['err'][:300]); return h_apply(False,'self test failed')
         HQ['err']=''; HQ['fail']=0; bans_apply(True)
+        for x in h_extra(): ufw_allow(x)
         if not was: log('443 mode on'); activity('server','443 mode is on (HAProxy on 443 and 80)')
         return {'on':True,'err':''}
 def h_set(d):
@@ -3671,7 +3973,11 @@ def h_sync():
     except Exception as e: log('443 mode sync:',repr(e))
 def h_info():
     m,alt=h_ports()
-    return {'on':h_on(),'want':h_want(),'has':h_has(),'err':HQ['err'],'ports':m,'alt':alt}
+    try:
+        if time.time()-HQ.get('xt_t',0)>30: HQ['xt']=h_extra() if h_on() else []; HQ['xt_t']=time.time()
+        xt=HQ['xt']
+    except Exception: xt=[]
+    return {'on':h_on(),'want':h_want(),'has':h_has(),'err':HQ['err'],'ports':m,'alt':alt,'xtra':xt}
 
 # ---------- backup / restore ----------
 def backup_obj():
@@ -3754,6 +4060,8 @@ def restore(o):
         os.makedirs(T+'/slip',exist_ok=True); os.chmod(T+'/slip',0o700)
         if wtext(T+'/slip/cert.pem',sk['cert'],0o644)|wtext(T+'/slip/key.pem',sk['key']) and fd_on('slip') and fd_ns('slip'): run('systemctl','restart','rexui-slip')
     if isinstance(o.get('wg'),dict): wg_restore(o['wg'])
+    try: bn_apply(); uc_setup()
+    except Exception as e: log('restore banner / udp custom:',repr(e))
     if isinstance(o.get('inbounds'),list) and o['inbounds']:
         try: ib_restore(o['inbounds'])
         except Exception as e: log('restore inbounds:',repr(e))
@@ -3790,7 +4098,7 @@ def ustate_part(uh):
 def users_list():
     on=ssh_on(); now=time.time(); out=[]; td=today()
     for u in uload():
-        st=ustate(u); nip=len(IPSEEN.get(u['name'],{})); o=on.get(u['name'],0)+len(OVON.get(u['name'],[]))+HYON.get(u['name'],0)+(1 if u['name'] in WGON else 0)+((nip or 1) if now-XACT.get(u['name'],0)<XONW else 0)
+        st=ustate(u); nip=len(IPSEEN.get(u['name'],{})); o=on.get(u['name'],0)+len(OVON.get(u['name'],[]))+HYON.get(u['name'],0)+UCON.get(u['name'],0)+(1 if u['name'] in WGON else 0)+((nip or 1) if now-XACT.get(u['name'],0)<XONW else 0)
         out.append({'name':u['name'],'exp':u['exp'],'lim':u['lim'],'used':u['up']+u['down'],'on':o,'dev':u.get('dev',0),'rday':u.get('rday',0),'note':u.get('note','')[:80],'created':u.get('created',''),'fdays':u.get('fdays',0),'trial':u.get('trial',False),'expts':u.get('expts',0),'kind':kind(u),
                     'st':'online' if st=='active' and o else st,'spd':SPD.get(u['name'],[0,0]) if o else [0,0],'seen':max(int(u.get('seen',0) or 0),LSEEN.get(u['name'],0)),
                     'today':sum((u.get('hist') or {}).get(td,[0,0]))+sum(UACC.get(u['name'],[0,0]))})
@@ -3804,8 +4112,8 @@ def listening(udp=False):
             p=l.split()
             if len(p)>3 and p[3]==('07' if udp else '0A'): s.add(int(p[1].rsplit(':',1)[1],16))
     return s
-UNITS=['ssh','sshd','stunnel4','ws-ssh','badudp','fail2ban','xray','rexui-ovpn@rx1194','rexui-ovpn@rx110','squid','rexui-hy2','rexui-wg','rexui-dns','rexui-slip','rexui-vay']
-RESTART={'haproxy','ssh','stunnel4','ws-ssh','badudp','fail2ban','xray','rexui-ovpn@rx1194','rexui-ovpn@rx110','squid','rexui-hy2','rexui-wg','rexui-dns','rexui-slip','rexui-vay'}
+UNITS=['ssh','sshd','stunnel4','ws-ssh','badudp','fail2ban','xray','rexui-ovpn@rx1194','rexui-ovpn@rx110','squid','rexui-hy2','rexui-udpc','rexui-wg','rexui-dns','rexui-slip','rexui-vay']
+RESTART={'haproxy','ssh','stunnel4','ws-ssh','badudp','fail2ban','xray','rexui-ovpn@rx1194','rexui-ovpn@rx110','squid','rexui-hy2','rexui-udpc','rexui-wg','rexui-dns','rexui-slip','rexui-vay'}
 def units():
     st={}
     for blk in run('systemctl','show','-p','Id,LoadState,ActiveState',*[u+'.service' for u in UNITS]).stdout.strip().split('\n\n'):
@@ -3830,11 +4138,12 @@ def services():
     for name,u,port in [('SSH','ssh',P('SSH_PORT',22)),('SSL','stunnel4',P('SSL_PORT',443)),('SSH WS','ws-ssh',P('WS_PORT',8880)),
                         ('SSH WS TLS','stunnel4',P('WSTLS_PORT',2083)),('UDPGW','badudp',P('UDPGW_PORT',7300)),('Fail2ban','fail2ban',0),
                         *xsvc(),
-                        ('OpenVPN TCP','rexui-ovpn@rx1194',P('OVPN1_PORT',1194)),('OpenVPN TCP','rexui-ovpn@rx110',P('OVPN2_PORT',110)),('HTTP proxy (Squid)','squid',P('SQUID_PORT',3128)),('Hysteria2 UDP','rexui-hy2',-hyport()),('WireGuard UDP','rexui-wg',-wgport()),('DNS tunnel','rexui-dns',-5300),('Slipstream (DNS)','rexui-slip',-5310),('VayDNS (DNS)','rexui-vay',-5311)]:
+                        ('OpenVPN TCP','rexui-ovpn@rx1194',P('OVPN1_PORT',1194)),('OpenVPN TCP','rexui-ovpn@rx110',P('OVPN2_PORT',110)),('HTTP proxy (Squid)','squid',P('SQUID_PORT',3128)),('Hysteria2 UDP','rexui-hy2',-hyport()),('UDP Custom','rexui-udpc',-ucport()),('WireGuard UDP','rexui-wg',-wgport()),('DNS tunnel','rexui-dns',-5300),('Slipstream (DNS)','rexui-slip',-5310),('VayDNS (DNS)','rexui-vay',-5311)]:
         l,a=s(u); up_=port<0; port=abs(port)
         v='NOT INSTALLED' if l=='not-found' else 'RUNNING' if a=='active' and (not port or port in (lu if up_ else ls)) else 'FAILED' if a=='failed' else 'IDLE'
         if (u.startswith('rexui-ovpn') or u=='squid') and not ov_on(): continue
         if u=='rexui-hy2' and not hy_on(): continue
+        if u=='rexui-udpc' and not uc_on(): continue
         if u=='rexui-wg' and not wg_on(): continue
         if u=='rexui-dns' and not dns_on(): continue
         if u in ('rexui-slip','rexui-vay') and not fd_on(u[6:]): continue
@@ -3916,7 +4225,7 @@ def monitor():
             S['cpu']=max(0,100*(1-(c[1]-pc[1])/max(1,c[0]-pc[0]))); S['rx'],S['tx']=max(0,(n[0]-pn[0])/dt),max(0,(n[1]-pn[1])/dt); S['rxt'],S['txt']=n
             tr_net(n[0]-pn[0],n[1]-pn[1]); pc,pn,pt=c,n,t; push('cpu',S['cpu']); push('rx',S['rx']); push('tx',S['tx']); sample(); tc,uc=conn(); push('tcp',tc); push('udp',uc)
             xlog_read()
-            if i%12==0: hm_tick(); health_check(); daily_jobs(); ov_net(); hy_setup(); wg_up(); dns_redirect(); fail_clean()
+            if i%12==0: hm_tick(); health_check(); daily_jobs(); ov_net(); hy_setup(); uc_setup(); wg_up(); dns_redirect(); fail_clean()
             if i%12==6:
                 try: watchdog()
                 except Exception as e: log('watchdog:',repr(e))
@@ -4073,7 +4382,7 @@ def act_desc(r,d,res):
     if r=='/api/restore': return 'Restored a backup (%d users)'%res.get('users',0)
     if r=='/api/svc': return 'Restarted %s'%d.get('unit','')
     return {'/api/cert':'Changed the SSL certificate','/api/settings':'Changed Xray defaults','/api/reality-keys':'Created new Reality keys',
-            '/api/routing':'Changed routing','/api/warp-reset':'Removed the WARP account','/api/login-change':'Changed the panel login',
+            '/api/routing':'Changed routing','/api/banner':'Changed the SSH banner','/api/warp-reset':'Removed the WARP account','/api/login-change':'Changed the panel login',
             '/api/2fa/enable':'Turned on 2FA','/api/2fa/disable':'Turned off 2FA','/api/automation':'Changed automation and alerts',
             '/api/appearance':'Changed appearance','/api/subpage':'Changed the subscription page','/api/reboot':'Changed the scheduled reboot',
             '/api/session-kill':'Logged out another session','/api/tg-backup':'Sent a backup to Telegram','/api/cleanup':'Cleaned up disk space',
@@ -4500,7 +4809,7 @@ def _acme_webroot(on):
         if os.path.basename(f) in ('account.conf','ca.conf'): continue
         try:
             t=open(f).read()
-            if "Le_Webroot=" not in t: continue
+            if "Le_Webroot=" not in t or re.search(r"Le_Webroot='(dns_|alpn)",t): continue   # DNS (Cloudflare) and port 443 certs renew their own way
             n=re.sub(r"Le_Webroot='[^']*'","Le_Webroot='%s'"%(FSD if on else 'no'),t)
             if n!=t: open(f,'w').write(n)
         except OSError: pass
@@ -4645,7 +4954,7 @@ def rdefault(d):
     s=sload(); s['rsni']=h; wjson(SETF,s,0o600); xray_apply(); return {'ok':1}
 
 # ---------- ReXUI new version check (GitHub, every 6 hours) ----------
-RXVER='2.0.5'; RXURL=os.environ.get('REXUI_UPURL','https://raw.githubusercontent.com/chaliraza777/ReXUI/main/install.sh'); RXUPF=T+'/rxup.json'; RXUP={'latest':'','t':0}
+RXVER='2.0.6'; RXURL=os.environ.get('REXUI_UPURL','https://raw.githubusercontent.com/chaliraza777/ReXUI/main/install.sh'); RXUPF=T+'/rxup.json'; RXUP={'latest':'','t':0}
 def vtup(v): return tuple(int(x) for x in re.findall(r'\d+',v)[:3])
 def rx_check():
     import urllib.request
@@ -4853,7 +5162,7 @@ class Hd(BaseHTTPRequestHandler):
             u=next((x for x in uload() if hmac.compare_digest(x['sub'],m[1])),None)
             if not u: return self.nf()
             if 'text/html' in self.headers.get('Accept','') and 'raw' not in self.path.split('?',1)[-1]:
-                d=detail(u['name']); d['links']=[{k:v for k,v in l.items() if k!='json'} for l in d['links']]; keep=('name','pw','exp','lim','used','up','down','st','sub','jsub','links','addr','whost','ports','alt','plaindomain','created','dev','hist','fdays','expts','reason','kind','ovpn','hy2','wg','dns','sdns','pays')
+                d=detail(u['name']); d['links']=[{k:v for k,v in l.items() if k!='json'} for l in d['links']]; keep=('name','pw','exp','lim','used','up','down','st','sub','jsub','links','addr','whost','ports','alt','plaindomain','created','dev','hist','fdays','expts','reason','kind','ovpn','hy2','uc','wg','dns','sdns','pays')
                 data=json.dumps(dict({k:d[k] for k in keep},announce=sload()['announce'],**brand())).replace('<','\\u003c').replace('>','\\u003e').replace('&','\\u0026')
                 return self.out(200,body=rd(UHTML).replace('__DATA__',data).encode(),ct='text/html; charset=utf-8')
             body=base64.b64encode('\n'.join(l[1] for l in links(u)).encode())
@@ -4973,7 +5282,7 @@ class Hd(BaseHTTPRequestHandler):
             if not checklogin(curuser(),str(d.get('old',''))): raise Err('Old password is wrong')
             setlogin(str(d.get('u','')).strip(),str(d.get('p','')),keep2fa=True); SESS.clear(); return {'ok':1}
         f={'/api/svc':lambda:restart(str(d.get('unit',''))),'/api/cert':lambda:setcert(d),'/api/settings':lambda:ssave(d),'/api/restore':lambda:restore(d),
-           '/api/reality-keys':new_reality,'/api/routing':lambda:routing_save(d),'/api/warp-reset':warp_reset,
+           '/api/reality-keys':new_reality,'/api/routing':lambda:routing_save(d),'/api/banner':lambda:bn_save(d),'/api/warp-reset':warp_reset,
            '/api/2fa/setup':lambda:tfa_setup(self.tok()),'/api/st-run':lambda:st_run(d),'/api/st-status':st_status,'/api/st-servers':st_servers,'/api/st-del':lambda:st_del(d),'/api/2fa/enable':lambda:tfa_enable(self.tok(),d.get('code')),'/api/2fa/disable':lambda:tfa_disable(d.get('code')),
            '/api/bulk':lambda:bulk(d),'/api/automation':lambda:automation_save(d),'/api/tg-test':lambda:tg_test(d),'/api/tg-chat':lambda:tg_findchat(d),
            '/api/trial':lambda:trial_new(d),'/api/csv-import':lambda:csv_import(d),'/api/appearance':lambda:appearance_save(d),
@@ -5025,7 +5334,7 @@ if __name__=='__main__':
         elif not [1 for _,w in bad if w=='not running']: print(G_+'Server side OK.'+N_+' All ReXUI ports are listening'+(' and allowed in ufw.' if v['fw'] else '.'))
         print(D_+'If phones still cannot connect to a port, open it in your VPS company\'s control panel (Firewall / Security group). The server cannot change that one.'+N_)
         if v['clash']: print(Y_+'Two services on one port: '+'; '.join('%s/%s (%s)'%(c['port'],c['proto'],', '.join(c['names'])) for c in v['clash'])+N_)
-    elif a[0]=='purge': purge(); ov_net_purge(); hy_purge(); wg_purge(); dns_purge()
+    elif a[0]=='purge': purge(); ov_net_purge(); hy_purge(); uc_purge(); wg_purge(); dns_purge()
     elif a[0]=='check':
         for x in server_check()['items']: print('%-5s %-18s %s'%({'ok':'OK','warn':'WARN','fail':'FAIL'}[x['st']],x['name'],x['msg']))
     elif a[0]=='h443':
@@ -5047,6 +5356,9 @@ if __name__=='__main__':
     elif a[0]=='hy-setup':
         try: hy_setup(restart=False); print('Hysteria2 ready' if hy_on() else 'Hysteria2 is not installed')
         except Exception as e: print('Hysteria2 setup failed:',e); sys.exit(1)
+    elif a[0]=='uc-setup':
+        try: uc_setup(restart=False); print('UDP Custom ready' if uc_on() else 'UDP Custom is not installed')
+        except Exception as e: print('UDP Custom setup failed:',e); sys.exit(1)
     elif a[0]=='ovpn-setup':
         try: ov_setup(restart=False); print('OpenVPN ready' if ov_on() else 'OpenVPN is not installed')
         except Exception as e: print('OpenVPN setup failed:',e); sys.exit(1)
@@ -5065,6 +5377,11 @@ if __name__=='__main__':
         threading.Thread(target=hy_auth_server,daemon=True).start()
         try: hy_setup()
         except Exception as e: log('hysteria setup:',repr(e))
+        try: bn_apply()
+        except Exception as e: log('ssh banner:',repr(e))
+        threading.Thread(target=uc_auth_server,daemon=True).start()
+        try: uc_setup()
+        except Exception as e: log('udp custom setup:',repr(e))
         try: wg_up(); wg_sync()
         except Exception as e: log('wireguard setup:',repr(e))
         try: dns_setup()
@@ -5240,7 +5557,15 @@ aside{display:none}#app #mt{display:flex}#app #bn{display:grid}.toast{bottom:cal
 .lbtn{width:100%;justify-content:center;padding:12px;margin-top:8px;font-weight:600;border-radius:10px;font-size:14.5px}
 .lft{text-align:center;font-size:12px;color:var(--m);margin-top:16px}
 @media(prefers-reduced-motion:reduce){.lbg i,.lcard{animation:none}}
-.chips{display:flex;gap:6px;flex-wrap:wrap;margin:-4px 0 14px}.chips button{border:1px solid var(--l);background:var(--c);border-radius:20px;padding:5px 12px;font-size:12.5px;font-weight:600;color:var(--m);display:inline-flex;gap:6px;align-items:center}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin:-4px 0 14px}
+@keyframes rxg{0%,100%{box-shadow:0 0 0 0 rgba(13,148,136,.5),0 0 8px rgba(13,148,136,.3)}50%{box-shadow:0 0 0 5px rgba(13,148,136,0),0 0 16px rgba(13,148,136,.6)}}
+.rxbn{margin-left:auto;display:inline-flex;align-items:center;gap:8px;padding:4px 6px 4px 12px;border-radius:999px;border:1.5px solid var(--a);background:linear-gradient(90deg,var(--a2),rgba(37,99,235,.08));font-weight:700;font-size:12.5px;color:var(--a);animation:rxg 1.8s ease-in-out infinite;cursor:pointer;white-space:nowrap}
+@media (prefers-reduced-motion:reduce){.rxbn{animation:none}}
+.rxbn .bd{font-size:10px;font-weight:700;color:#fff;background:#16a34a;border-radius:6px;padding:1px 6px}.rxbn .bd.off{background:var(--m)}
+.rxbn .sw{width:34px;height:20px;border-radius:10px;background:var(--l);position:relative;flex:none}.rxbn .sw.on{background:var(--a)}
+.rxbn .sw:after{content:'';position:absolute;left:3px;top:3px;width:14px;height:14px;border-radius:50%;background:#fff;transition:left .15s}.rxbn .sw.on:after{left:17px}
+.bnpv{border:1px solid var(--l);border-radius:10px;padding:12px;font-size:14px;line-height:1.55;text-align:center;background:var(--c)}
+.bnfix{border:1px dashed var(--l);border-radius:10px;padding:10px;text-align:center;line-height:1.55}.chips button{border:1px solid var(--l);background:var(--c);border-radius:20px;padding:5px 12px;font-size:12.5px;font-weight:600;color:var(--m);display:inline-flex;gap:6px;align-items:center}
 .chips button b{font-weight:700;color:var(--t)}.chips button.on{background:var(--a2);border-color:var(--a);color:var(--a)}.chips button.on b{color:var(--a)}
 .tag{font-size:10.5px;font-weight:700;letter-spacing:.4px;padding:1px 7px;border-radius:6px;background:var(--a2);color:var(--a);margin-left:6px;vertical-align:2px;text-transform:uppercase}
 #shm{position:fixed;inset:0;z-index:35;background:rgba(10,14,22,.6);display:flex;align-items:center;justify-content:center;padding:16px}#shm[hidden]{display:none}
@@ -5428,9 +5753,9 @@ a.btn{text-decoration:none;color:var(--t)}a.btn.pri{color:#fff}
 <label for="lp">Password</label><div class="fi"><span data-i="lock"></span><input id="lp" type="password" autocomplete="current-password"><button type="button" class="ib" id="lpe" aria-label="Show password"></button></div>
 <div id="lcw" hidden><label for="lc">6-digit code from your authenticator app</label><div class="fi"><span data-i="shield"></span><input id="lc" inputmode="numeric" autocomplete="one-time-code" maxlength="6"></div></div>
 <div id="capw" hidden><label for="lcap">Type the letters from the picture</label><div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><img id="capi" alt="Security check picture" width="200" height="64" style="border-radius:8px;max-width:100%"><button type="button" class="ib" id="capr" aria-label="Show a new picture"></button></div><div class="fi"><span data-i="shield"></span><input id="lcap" autocapitalize="characters" autocomplete="off" spellcheck="false" maxlength="8"></div></div>
-<div class="err" id="le" role="alert"></div><button class="btn pri lbtn">Log in</button><p class="lft">Protected panel · ReXUI v2.0.5</p></form></div>
-<div id="app" hidden><aside><div class="brand"><b class="logo blogo" aria-label="ReXUI"><span>Re</span><i>X</i><span>UI</span></b><button class="ib sxb" aria-label="Search" title="Search (/)" style="margin-left:auto"></button><button class="ib thb" id="th" aria-label="Switch theme"></button></div><nav id="nav"></nav><a class="gdl spl" href="#" data-sp="1">⚡ Speed test</a><a class="gdl" href="#" data-gd="1">How to set up your server</a><a class="pwr" href="https://github.com/chaliraza777/ReXUI" target="_blank" rel="noopener">Powered by <b>ReXUI</b> v2.0.5</a></aside>
-<main><div id="mt"><b class="logo blogo" aria-label="ReXUI"><span>Re</span><i>X</i><span>UI</span></b><button class="ib sxb" aria-label="Search"></button><button class="ib thb" aria-label="Switch theme"></button><button class="ib" id="lo2" aria-label="Log out"></button></div><div id="cbn"></div><div class="hdr"><span class="chip" id="xs"></span><span class="ver">ReXUI v2.0.5</span><small class="m" id="upd" style="margin-left:auto"></small></div><div id="pg"></div><a class="gdl gdm spl" href="#" data-sp="1">⚡ Speed test</a><a class="gdl gdm" href="#" data-gd="1">How to set up your server</a><a class="pwm" href="https://github.com/chaliraza777/ReXUI" target="_blank" rel="noopener">Powered by ReXUI v2.0.5</a></main><nav id="bn" aria-label="Main"></nav></div>
+<div class="err" id="le" role="alert"></div><button class="btn pri lbtn">Log in</button><p class="lft">Protected panel · ReXUI v2.0.6</p></form></div>
+<div id="app" hidden><aside><div class="brand"><b class="logo blogo" aria-label="ReXUI"><span>Re</span><i>X</i><span>UI</span></b><button class="ib sxb" aria-label="Search" title="Search (/)" style="margin-left:auto"></button><button class="ib thb" id="th" aria-label="Switch theme"></button></div><nav id="nav"></nav><a class="gdl spl" href="#" data-sp="1">⚡ Speed test</a><a class="gdl" href="#" data-gd="1">How to set up your server</a><a class="pwr" href="https://github.com/chaliraza777/ReXUI" target="_blank" rel="noopener">Powered by <b>ReXUI</b> v2.0.6</a></aside>
+<main><div id="mt"><b class="logo blogo" aria-label="ReXUI"><span>Re</span><i>X</i><span>UI</span></b><button class="ib sxb" aria-label="Search"></button><button class="ib thb" aria-label="Switch theme"></button><button class="ib" id="lo2" aria-label="Log out"></button></div><div id="cbn"></div><div class="hdr"><span class="chip" id="xs"></span><span class="ver">ReXUI v2.0.6</span><small class="m" id="upd" style="margin-left:auto"></small></div><div id="pg"></div><a class="gdl gdm spl" href="#" data-sp="1">⚡ Speed test</a><a class="gdl gdm" href="#" data-gd="1">How to set up your server</a><a class="pwm" href="https://github.com/chaliraza777/ReXUI" target="_blank" rel="noopener">Powered by ReXUI v2.0.6</a></main><nav id="bn" aria-label="Main"></nav></div>
 <div id="dt" hidden><div class="dts"><div class="dnth"><b>User details</b><button class="btn sm" id="dx" aria-label="Close">Close</button></div><div id="dtb"></div></div></div>
 <div id="md" hidden><form class="card" id="mf"></form></div>
 <div id="sxo" hidden><div class="sxp" role="dialog" aria-label="Search"><div class="fi"><span data-i="search"></span><input id="sxi" placeholder="Search users, settings, tools..." autocomplete="off" spellcheck="false" aria-label="Search"><button type="button" class="btn sm" id="sxx">Esc</button></div><div id="sxr" role="listbox"></div></div></div>
@@ -5481,7 +5806,7 @@ out+=`<polyline fill="none" stroke="${s.c}" stroke-width="${j?1.6:2}" vector-eff
 if(o.avg!=null){const y=(h-1-o.avg/mx*(h-4)).toFixed(1);out+=`<line x1="0" x2="${w}" y1="${y}" y2="${y}" stroke="var(--a)" stroke-dasharray="3 4" stroke-width="1.4" vector-effect="non-scaling-stroke" opacity=".8"/>`}
 const svg=`<svg viewBox="0 0 ${w} ${h}" width="100%" height="${h}" preserveAspectRatio="none" aria-hidden="true">${out}</svg>`;
 if(!o.tip)return svg;TIPS[o.tip]={s:series,t:o.t,sec:o.sec};return `<div class="cw" data-tip="${o.tip}">${svg}<i class="tl" hidden></i><div class="tb" hidden></div></div>`}
-const NAV=[['ov','Overview','gauge'],['ib','Inbounds','inb'],['us:v2ray','V2Ray users','globe'],['us:ssh','SSH users','key'],['us:ovpn','OpenVPN users','vpn'],['us:hy2','UDP users','bolt'],['us:wg','WireGuard users','wg'],['us:dns','DNS users','net'],['on','Online','wifi'],['sc','Security','shield'],['st','Settings','gear'],['lo','Log out','out']],BNAV=[['ov','Overview','gauge'],['us','Users','users'],['on','Online','wifi'],['sc','Security','shield'],['st','Settings','gear']];
+const NAV=[['ov','Overview','gauge'],['ib','Inbounds','inb'],['us:v2ray','V2Ray Users','globe'],['us:ssh','SSH Users','key'],['us:ovpn','OpenVPN Users','vpn'],['us:hy2','UDP Custom Users','bolt'],['us:wg','WireGuard Users','wg'],['us:dns','DNS Users','net'],['on','Online','wifi'],['sc','Security','shield'],['st','Settings','gear'],['lo','Log out','out']],BNAV=[['ov','Overview','gauge'],['us','Users','users'],['on','Online','wifi'],['sc','Security','shield'],['st','Settings','gear']];
 $('#nav').innerHTML=NAV.map(n=>`<button class="nb" data-p="${n[0]}" title="${n[1]}">${I(n[2],19)}<span>${n[1]}</span></button>`).join('');
 $('#bn').innerHTML=BNAV.map(n=>`<button class="bnb" data-p="${n[0]}" aria-label="${n[1]}"><i>${I(n[2],21)}</i>${n[1]}</button>`).join('');
 async function logout(){try{await api('api/logout')}catch(x){}show(false)}
@@ -5556,6 +5881,7 @@ async function restartUnit(u,n){if(!confirm('Restart '+n+'?'))return;try{await a
 $('#pg').onclick=e=>{if(e.target.closest('#more')){UV.lim=(UV.lim||100)+100;return us()}if(UV.sel){const o=e.target.closest('#ul [data-open]');if(o){const n=o.dataset.open;UV.sel.has(n)?UV.sel.delete(n):UV.sel.add(n);return us()}}
 if(e.target.closest('#sel')){UV.sel=UV.sel?null:new Set();return us(true)}
 const g=e.target.closest('[data-go]');if(g){if(g.dataset.f)UV.f=g.dataset.f;return go(g.dataset.go)}
+if(e.target.closest('[data-bnt]'))return bnToggle();if(e.target.closest('[data-bn]'))return bnModal();
 const fl=e.target.closest('[data-f]');if(fl){UV.f=fl.dataset.f;return us()}
 if(e.target.closest('#trl'))return pg=='us'?trial():kpick(k=>trial(k));
 if(e.target.closest('#cdnb'))return jump('cdn','cdnf');if(e.target.closest('#ibj'))return go('ib');if(e.target.closest('#dnsj'))return jump('dns','dnsf');if(e.target.closest('[data-gd]')){e.preventDefault();return go('gd')}if(e.target.closest('#pgj'))return jump('pay','payf');
@@ -5585,8 +5911,8 @@ const SR={online:0,active:1,limit:2,expired:3,disabled:4},ek=u=>u.exp=='never'?9
 const SO={name:['Name',(a,b)=>a.name.localeCompare(b.name)],used:['Most used',(a,b)=>b.used-a.used],exp:['Expires first',(a,b)=>ek(a)-ek(b)],new:['Newest',(a,b)=>(b.created||'').localeCompare(a.created||'')||a.name.localeCompare(b.name)],st:['Status',(a,b)=>SR[a.st]-SR[b.st]||a.name.localeCompare(b.name)],onl:['Online first',(a,b)=>(b.on>0)-(a.on>0)||((b.spd||[0,0])[1]+(b.spd||[0,0])[0])-((a.spd||[0,0])[1]+(a.spd||[0,0])[0])||a.name.localeCompare(b.name)],spd:['Fastest now',(a,b)=>((b.spd||[0,0])[1]+(b.spd||[0,0])[0])-((a.spd||[0,0])[1]+(a.spd||[0,0])[0])||a.name.localeCompare(b.name)]};
 const fsp=b=>{const u=['B','KB','MB','GB'];let i=0;b=+b||0;while(b>=1024&&i<3){b/=1024;i++}return (i&&b<10?b.toFixed(1):b.toFixed(0))+' '+u[i]+'/s'},uon=u=>u.on>0&&u.st!='disabled',avd=u=>`<span class="avw">${av(u.name)}<i class="udot ${uon(u)?'on':'off'}" aria-hidden="true"></i></span>`,useen=u=>uon(u)?'<span class="useen on">Online</span>':`<span class="useen">${u.seen?'Seen '+tago(u.seen):'Never connected'}</span>`,uspd=u=>{const p=u.spd||[0,0],on=uon(u);return `<div class="uspd${on&&(p[0]||p[1])?'':' idle'}">${on?`<span class="d">↓ ${fsp(p[1])}</span><span class="u">↑ ${fsp(p[0])}</span>`:''}<span class="td">Today ${fb(u.today||0)}</span></div>`};
 const UV={kind:['v2ray','ssh','ovpn','hy2','wg','dns'].includes(ls('rx-kind'))?ls('rx-kind'):'v2ray',v:ls('rx-view3')||'table',k:SO[ls('rx-sort')]?ls('rx-sort'):'name',rev:false,f:'all'};
-const dnum=u=>u.exp=='never'?1e9:Math.ceil((Date.parse(u.exp+'T23:59:59')-Date.now())/864e5);
-const dleft=u=>{if(u.fdays)return 'starts on first use';if(u.expts){const h=Math.ceil((u.expts*1000-Date.now())/36e5);return h<=0?'ended':h+'h left'}if(u.exp=='never')return '';const d=dnum(u);return d<0?'ended':d==0?'today':d+'d left'};
+const dnum=u=>u.exp=='never'?1e9:u.expts?Math.ceil((u.expts*1000-Date.now())/864e5):Math.ceil((Date.parse(u.exp+'T23:59:59')-Date.now())/864e5);
+const dleft=u=>{if(u.fdays)return 'starts on first use';if(u.expts){const h=Math.ceil((u.expts*1000-Date.now())/36e5);return h<=0?'ended':h<48?h+'h left':Math.floor(h/24)+'d '+(h%24?h%24+'h ':'')+'left'}if(u.exp=='never')return '';const d=dnum(u);return d<0?'ended':d==0?'today':d+'d left'};
 const expTxt=u=>u.fdays?`First use + ${u.fdays} day${u.fdays==1?'':'s'}`:u.exp=='never'?'No expiry':u.exp;
 const expiring=u=>!u.trial&&['active','online'].includes(u.st)&&(dnum(u)<=3||(u.lim>0&&u.used>=u.lim*1073741824*.9));
 const FL={all:['All',u=>1],on:['Online',u=>u.st=='online'],soon:['Expiring soon',expiring],end:['Ended',u=>['expired','limit'].includes(u.st)],off:['Disabled',u=>u.st=='disabled'],trial:['Trial',u=>u.trial]};
@@ -5609,8 +5935,8 @@ function us(first){if(first){$('#pg').innerHTML=`<div class="khd"><div class="kt
 </div><div class="chips" id="flt" role="group" aria-label="Filter users"></div><div id="ul"></div><div id="ulm" class="ulm"></div>`;
 $('#q').oninput=()=>{UV.q=$('#q').value;UV.lim=100;us()};$('#srt').onchange=()=>{UV.k=$('#srt').value;UV.rev=false;ls('rx-sort',UV.k);us(true)}}
 const KU=D.users.filter(u=>inK(u,UV.kind));if($('#dnsb'))$('#dnsb').innerHTML=UV.kind=='dns'?DNSH():'';
-$('#kts').innerHTML=[['v2ray','globe','V2Ray users'],['ssh','key','SSH users'],['ovpn','vpn','OpenVPN users'],['hy2','bolt','UDP users'],['wg','wg','WireGuard users'],['dns','net','DNS users']].map(x=>`<button type="button" role="tab" data-kind="${x[0]}" class="${UV.kind==x[0]?'on':''}" aria-selected="${UV.kind==x[0]}">${I(x[1],16)}${x[2]} <b>${D.users.filter(u=>inK(u,x[0])).length}</b></button>`).join('');
-if(!FL[UV.f])UV.f='all';$('#flt').innerHTML=Object.entries(FL).map(([k,v])=>{const c=KU.filter(v[1]).length;return k!='all'&&k!='trial'||c||k=='all'?`<button type="button" data-f="${k}" class="${UV.f==k?'on':''}" aria-pressed="${UV.f==k}">${v[0]} <b>${c}</b></button>`:''}).join('');
+$('#kts').innerHTML=[['v2ray','globe','V2Ray Users'],['ssh','key','SSH Users'],['ovpn','vpn','OpenVPN Users'],['hy2','bolt','UDP Custom Users'],['wg','wg','WireGuard Users'],['dns','net','DNS Users']].map(x=>`<button type="button" role="tab" data-kind="${x[0]}" class="${UV.kind==x[0]?'on':''}" aria-selected="${UV.kind==x[0]}">${I(x[1],16)}${x[2]} <b>${D.users.filter(u=>inK(u,x[0])).length}</b></button>`).join('');
+if(!FL[UV.f])UV.f='all';$('#flt').innerHTML=Object.entries(FL).map(([k,v])=>{const c=KU.filter(v[1]).length;return k!='all'&&k!='trial'||c||k=='all'?`<button type="button" data-f="${k}" class="${UV.f==k?'on':''}" aria-pressed="${UV.f==k}">${v[0]} <b>${c}</b></button>`:''}).join('')+(UV.kind=='ssh'?bnPill():'');
 const q=(UV.q||'').toLowerCase(),L=KU.filter(FL[UV.f][1]).filter(u=>u.name.toLowerCase().includes(q)||(u.note||'').toLowerCase().includes(q)).sort(SO[UV.k][1]);if(UV.rev)L.reverse();
 UV.L=L.map(u=>u.name);const LT=L.length,LP=L.slice(0,UV.lim||100);$('#ulm').innerHTML=LT>LP.length?`<button type="button" class="btn" id="more">Show more · ${LT-LP.length} left</button>`:'';if(UV.sel){const all=new Set(D.users.map(u=>u.name));UV.sel.forEach(n=>{if(!all.has(n))UV.sel.delete(n)})}selbar();
 const el=$('#ul');el.classList.toggle('pick',!!UV.sel);if(!L.length){el.className='';el.innerHTML=`<div class="empty card">${KU.length?(UV.f!='all'?'No users in "'+FL[UV.f][0]+'"':'No user matches your search'):'No users yet. Tap "Add user" to create one.'}</div>`;return}
@@ -5741,7 +6067,7 @@ function bulkm(){modal('Bulk actions: '+KN[UV.kind]+' users',[['action','Action'
 async d=>{d.kind=UV.kind;const KU=D.users.filter(u=>inK(u,UV.kind)),n=d.scope=='all'?KU.length:KU.filter(u=>['active','online'].includes(u.st)).length;if(!confirm((d.action=='days'?'Add '+d.days+' days to ':d.action=='dev'?'Set device limit '+d.dev+' for ':'Reset data usage of ')+n+' user(s)?'))throw Error('Cancelled');const r=await api('api/bulk',d);toast('Done for '+r.count+' user(s)')},
 `Users without expiry are skipped when adding days.<span style="display:block;border-top:1px solid var(--l);margin-top:12px;padding-top:12px"><b style="color:var(--t)">CSV file</b> (Excel / Google Sheets): export all users, or import new ones. Columns: name, password, expiry (YYYY-MM-DD, days, never or first-use+30), data_limit_gb, devices, reset_day, sni, host, note. Export once to see the format.</span><span style="display:flex;gap:8px;margin-top:10px"><button type="button" class="btn sm" id="cxe">${I('save',14)}Export CSV</button><button type="button" class="btn sm" id="cxi">${I('upl',14)}Import CSV</button><input type="file" id="cxf" accept=".csv,text/csv" hidden></span>`);csvUI()}
 const rpw=()=>{const a='abcdefghjkmnpqrstuvwxyz23456789';let r='';const v=crypto.getRandomValues(new Uint32Array(10));v.forEach(x=>r+=a[x%a.length]);return r};
-const KN={v2ray:'V2Ray',ssh:'SSH',both:'V2Ray + SSH',ovpn:'OpenVPN',hy2:'UDP',wg:'WireGuard',dns:'DNS'},HX=k=>k=='v2ray'||k=='both',HS=k=>k=='ssh'||k=='both',inK=(u,k)=>u.kind==k||((k=='v2ray'||k=='ssh')&&u.kind=='both'),SUBK=k=>HX(k)||k=='hy2';
+const KN={v2ray:'V2Ray',ssh:'SSH',both:'V2Ray + SSH',ovpn:'OpenVPN',hy2:'UDP Custom',wg:'WireGuard',dns:'DNS'},HX=k=>k=='v2ray'||k=='both',HS=k=>k=='ssh'||k=='both',inK=(u,k)=>u.kind==k||((k=='v2ray'||k=='ssh')&&u.kind=='both'),SUBK=k=>HX(k)||k=='hy2';
 async function uqr(n){await openU(n);const t=$('#dtsub');if(t)requestAnimationFrame(()=>t.scrollIntoView({block:'start'}))}
 function umodal(u,c,kd,quick){const ds=D.set,dd=D.cert.domain,def=v=>'Default: '+(v||'auto'),k=u?u.kind:c?c.kind:(kd||UV.kind),src=u||c||{},X_=HX(k),S_=HS(k);
 const F=[];const RN=u&&!S_&&k!='ovpn',CUR=u?(u.fdays||(u.exp=='never'?0:Math.max(0,dnum(u)))):0;if(!u)F.push(['name','Username','text','Any name, no spaces']);else if(RN)F.push(['name','Name','text','',u.name]);
@@ -5752,7 +6078,7 @@ if(!u)F.push(['first','Start the days on first connection (not today)','check','
 F.push(['lim','Data limit in GB (0 = unlimited)','number','',src.lim??0]);if(k!='wg')F.push(['dev','Device limit (2 recommended, 0 = unlimited)','number','',src.dev??2]);F.push(['rday','Monthly data reset day, 1-28 (0 = off)','number','',src.rday??0]);
 F.push(['note','Note (only you see this)','area','Name, phone, payment...',src.note]);
 if(X_)F.push(['ibs','Attached inbounds','ibs','',u&&u.ibs==null?(D.ibs||[]).map(y=>y.id):src.ibs===undefined?null:src.ibs]);
-const RI=k=='wg'?(D.wg?'WireGuard users get a .conf file and a QR code for the WireGuard app (UDP '+(D.ports.WG_PORT||51820)+'). One config works on one device at a time. They get no SSH or V2Ray access.':'WireGuard is not installed on this server yet. Run the installer again to add it. You can still create the user now.'):k=='dns'?'DNS users connect through a DNS tunnel with V2Ray inside. Real domain needed: set it in Settings → DNS. It is slow, but works where only DNS is open.':k=='hy2'?(D.hy?'UDP users connect with Hysteria2 (UDP '+D.ports.HY_PORT+(D.ports.HY_HOP?', port hopping '+D.ports.HY_HOP:'')+') in v2rayNG, NekoBox or Hiddify. They get a subscription link. They get no SSH or V2Ray access.':'Hysteria2 is not installed on this server yet. Run the installer again to add it. You can still create the user now.'):k=='ovpn'?(D.ov?'OpenVPN users get a .ovpn file (TCP '+OVP()+', with or without the HTTP proxy). They get no SSH or V2Ray access.':'OpenVPN is not installed on this server yet. Run the installer again to add it. You can still create the user now.'):X_?((D.ibs||[]).length?'Pick the inbounds this user gets at the bottom. Address, Host, Path and SNI come from each inbound.':'There are no inbounds yet: make them in Inbounds. This user gets them automatically.'):'SSH users can log in with SSH, SSL, WebSocket and UDPGW. They get no V2Ray configs.';
+const RI=k=='wg'?(D.wg?'WireGuard users get a .conf file and a QR code for the WireGuard app (UDP '+(D.ports.WG_PORT||51820)+'). One config works on one device at a time. They get no SSH or V2Ray access.':'WireGuard is not installed on this server yet. Run the installer again to add it. You can still create the user now.'):k=='dns'?'DNS users connect through a DNS tunnel with V2Ray inside. Real domain needed: set it in Settings → DNS. It is slow, but works where only DNS is open.':k=='hy2'?(D.hy?'UDP Custom Users connect with UDP Custom in HTTP Custom (SERVER:1-65535@user:pass), or with Hysteria2 (UDP '+D.ports.HY_PORT+(D.ports.HY_HOP?', port hopping '+D.ports.HY_HOP:'')+') in v2rayNG, NekoBox or Hiddify. They get a subscription link. They get no SSH or V2Ray access.':'Hysteria2 is not installed on this server yet. Run the installer again to add it. You can still create the user now.'):k=='ovpn'?(D.ov?'OpenVPN users get a .ovpn file (TCP '+OVP()+', with or without the HTTP proxy). They get no SSH or V2Ray access.':'OpenVPN is not installed on this server yet. Run the installer again to add it. You can still create the user now.'):X_?((D.ibs||[]).length?'Pick the inbounds this user gets at the bottom. Address, Host, Path and SNI come from each inbound.':'There are no inbounds yet: make them in Inbounds. This user gets them automatically.'):'SSH users can log in with SSH, SSL, WebSocket and UDPGW. They get no V2Ray configs.';
 modal(u?'Edit '+u.name:(c?'Clone '+c.name:'Add '+KN[k]+' user'),F,d=>u?(()=>{const nn=RN?String(d.name||u.name).trim():u.name;delete d.name;const v=Math.max(0,parseInt(d.days)||0);if(v==CUR){d.expmode='add';d.days=0}else if(!v){d.expmode='never';d.days=0}else{d.expmode='set';d.days=v}
 return (nn!=u.name?api('api/user/rename',{name:u.name,new:nn}):Promise.resolve()).then(()=>api('api/user/edit',Object.assign(d,{name:nn}))).then(()=>{toast('User updated');if(quick)load();else openU(nn)})})():api('api/user/add',Object.assign(d,{kind:k})).then(()=>{toast(KN[k]+' user created');openU(d.name)}),RI,true);if(u)uacts(u)}
 function uacts(u){const qd=(id,vals,suf)=>{const i=$('#m_'+id);if(!i)return;const w=document.createElement('div');w.className='qrn';w.innerHTML=vals.map(v=>`<button type="button" class="btn sm" data-q="${v}">+${v}${suf}</button>`).join('');i.after(w);
@@ -5766,7 +6092,7 @@ if(a=='clone')return umodal(null,u);if(a=='share'){$('#md').hidden=true;return s
 if(a=='toggle'&&!dis)return modal('Disable '+n,[['reason','Reason (optional, shown on the user\'s page)','text','Payment pending']],d=>api('api/user/toggle',{name:n,reason:d.reason}).then(()=>{toast(n+' disabled');load();if(dt)openU(n)}),'The user is disconnected and cannot connect until you enable them again.');
 if(a=='del'&&!confirm('Delete '+n+'? All of their access will be removed.'))return;if(a=='reset'&&!confirm('Reset data usage of '+n+' to 0?'))return;
 try{await api('api/user/'+a,{name:n});toast(a=='del'?n+' deleted':a=='reset'?'Usage reset':a=='toggle'?n+' enabled':'Done');$('#md').hidden=true;if(dt){if(a=='del')$('#dt').hidden=true;else openU(n)}load()}catch(x){toast(x.message,1)}}}
-function kpick(fn){modal('Which type of user?',[['kind','User type','select','',UV.kind,[['v2ray','V2Ray (VLESS, Reality, XHTTP, Trojan)'],['ssh','SSH (SSH, SSL, WebSocket, UDPGW)'],['ovpn','OpenVPN (TCP, HTTP proxy)'],['hy2','UDP (Hysteria2)'],['wg','WireGuard'],['dns','DNS + V2Ray (real domain needed)']]]],d=>{setTimeout(()=>fn(d.kind),60);return Promise.resolve()})}
+function kpick(fn){modal('Which type of user?',[['kind','User type','select','',UV.kind,[['v2ray','V2Ray (VLESS, Reality, XHTTP, Trojan)'],['ssh','SSH (SSH, SSL, WebSocket, UDPGW)'],['ovpn','OpenVPN (TCP, HTTP proxy)'],['hy2','UDP Custom (HTTP Custom, Hysteria2)'],['wg','WireGuard'],['dns','DNS + V2Ray (real domain needed)']]]],d=>{setTimeout(()=>fn(d.kind),60);return Promise.resolve()})}
 let DT=null,CP=[];const cp=t=>{CP.push(t);return CP.length-1};
 async function copy(t){try{await navigator.clipboard.writeText(t)}catch(e){const a=document.createElement('textarea');a.value=t;a.style.position='fixed';a.style.opacity='0';document.body.append(a);a.select();document.execCommand('copy');a.remove()}toast('Copied')}
 function payloads(h,p){return [`GET / HTTP/1.1[crlf]Host: ${h}[crlf]Upgrade: websocket[crlf][crlf]`,`GET wss://bug.com [protocol][crlf]Host: ${h}[crlf]Upgrade: websocket[crlf][crlf]`,`GET / HTTP/1.1[crlf]Host: ${h}[crlf]Connection: Upgrade[crlf]Upgrade: websocket[crlf][crlf]`,`GET /ws HTTP/1.1[crlf]Host: ${h}[crlf]Upgrade: websocket[crlf]Connection: Upgrade[crlf][crlf]`,`GET / HTTP/1.1[crlf]Host: ${h}[crlf]Upgrade: websocket[crlf]Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==[crlf]Sec-WebSocket-Version: 13[crlf][crlf]`,`GET / HTTP/1.1[crlf]Host: ${h}[crlf]Upgrade: websocket[crlf]User-Agent: Mozilla/5.0[crlf][crlf]`,`GET http://${h}/ HTTP/1.1[crlf]Host: ${h}[crlf]Upgrade: websocket[crlf][crlf]`,`GET / HTTP/1.1[crlf]Host: ${h}[crlf]X-Online-Host: ${h}[crlf]Upgrade: websocket[crlf][crlf]`,`GET / HTTP/1.1[crlf]Host: ${h}[crlf]Connection: Keep-Alive[crlf]Upgrade: websocket[crlf][crlf]`,`POST / HTTP/1.1[crlf]Host: ${h}[crlf]Upgrade: websocket[crlf][crlf]`,`PATCH / HTTP/1.1[crlf]Host: ${h}[crlf]Upgrade: websocket[crlf][crlf]`,`OPTIONS / HTTP/1.1[crlf]Host: ${h}[crlf]Upgrade: websocket[crlf][crlf]`,`CONNECT ${h}:${p.WS_PORT} HTTP/1.1[crlf]Host: ${h}[crlf][crlf]`,`HEAD / HTTP/1.1[crlf]Host: ${h}[crlf][crlf][split]GET / HTTP/1.1[crlf]Host: ${h}[crlf]Upgrade: websocket[crlf][crlf]`,`GET / HTTP/1.1[crlf]Host: ${h}[crlf][crlf][split]GET / HTTP/1.1[crlf]Host: ${h}[crlf]Upgrade: websocket[crlf][crlf]`]}
@@ -5794,6 +6120,7 @@ ${TL([['Nameserver (NS)',o.ns||'Not set'],['DNS resolver','8.8.8.8'],['DoH','htt
 <div class="ua" style="margin-top:10px"><button class="btn sm" data-ua="newuuid">${I('refresh',14)}New UUID</button></div></div>`}
 const TL=a=>`<div class="kg">${a.map(r=>`<button type="button" class="tlk" data-cp="${cp(String(r[1]))}" title="Copy"><span>${r[0]}</span><b>${X(r[1])}</b></button>`).join('')}</div>`;
 function hyCard(u,cbox){const o=u.hy2;return `${o.on?'':`<div class="banner w" role="status">${I('bolt',17)}<div><b>Hysteria2 is not installed yet.</b> Run the installer again to add it.</div></div>`}
+${u.uc?`<div class="card"><div class="lab">${I('bolt',15)}UDP Custom (HTTP Custom app)</div>${u.uc.on?`<p class="note">In HTTP Custom turn on <b>UDP Custom</b> and paste this line. Tap to copy.</p><div class="cg2">${cbox('UDP Custom',u.uc.line)}</div>${TL([['Server',u.addr],['Ports','1-65535 (UDP)'],['Username',u.name],['Password',u.pw||'-'],['Devices online',u.uc.online]])}`:`<p class="note bad">UDP Custom is not installed on this server yet. Run the installer again to add it.</p>`}</div>`:''}
 <div class="card" id="dtsub"><div class="ct"><div class="lab">Subscription link</div><button class="btn sm" data-ua="newsub">${I('refresh',14)}New link</button></div><p class="note">Import into v2rayNG, NekoBox or Hiddify. It has the Hysteria2 configs and shows usage and expiry.</p><div class="cg2">${cbox('Subscription',u.sub)}${u.jsub?cbox('JSON subscription (v2rayNG, fragment)',u.jsub):''}</div><a class="btn sm" href="${X(u.sub)}" target="_blank" rel="noopener" style="margin-top:10px;text-decoration:none">Open user page</a></div>
 <div class="card"><div class="lab">${I('bolt',15)}Hysteria2 (UDP)</div><p class="note">Tap a config to copy it. Port hopping changes the UDP port all the time, which helps when the network slows down one port. To change the password use Edit; the user then needs the new config.</p><div class="cg2">${u.links.map(l=>cbox(l.name,l.url)).join('')}</div>
 ${TL([['Server',u.addr],['UDP port',o.port],['Port hopping',o.hop||'Off'],['Password',u.pw||'-'],['Devices online',o.online]])}</div>`}
@@ -5864,7 +6191,7 @@ $('#cxf').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)r
 try{const r=await api('api/csv-import',{csv:t});toast('Added '+r.added+' user(s)');$('#me').innerHTML=r.errors.length?'Skipped:<br>'+r.errors.map(X).join('<br>'):'';load()}catch(x){$('#me').textContent=x.message}}}
 let SH=null;
 function shareText(u){const p=u.ports,h=`${BR.brand||'ReXUI'} account\nUsername: ${u.name}\n`+(HS(u.kind)?`Password: ${u.pw||'-'}\n`:'')+`Expires: ${u.fdays?'starts on first connection ('+u.fdays+' days)':u.exp=='never'?'No expiry':u.exp}\nData: ${u.lim?u.lim+' GB':'Unlimited'}\nDevices: ${u.dev||'Unlimited'}\n`;
-return h+(!SUBK(u.kind)?`\nYour account page${u.kind=='ovpn'?' (download your .ovpn file here)':u.kind=='wg'?' (WireGuard QR and .conf file here)':''}:\n${u.sub}\n`:`\nSubscription link (v2rayNG / NekoBox / Hiddify):\n${u.sub}\n`)+(u.kind=='dns'&&u.dns?`\nDNS tunnel + V2Ray\nNameserver: ${u.dns.ns}\nPublic key: ${u.dns.pub}\nResolver: 1.1.1.1 / 8.8.8.8`:'')+(u.kind=='hy2'&&u.hy2?`\nHysteria2 (UDP)\nServer: ${u.addr}\nUDP port: ${u.hy2.port}${u.hy2.hop?'\nPort hopping: '+u.hy2.hop:''}\nPassword: ${u.pw}`:'')+(u.kind=='wg'&&u.wg?`\nWireGuard\nServer: ${u.addr}\nUDP port: ${u.wg.port}\nOpen your account page to scan the QR or download the .conf file.`:'')+(u.kind=='ovpn'&&u.ovpn?`\nOpenVPN\nServer: ${u.addr}\nTCP ports: ${u.ovpn.ports.join(', ')}\nHTTP proxy: ${u.addr}:${u.ovpn.proxy}`:'')+(!HS(u.kind)?'':`\nSSH\nHost: ${u.addr}\nSSH: ${p.SSH_PORT}  SSL: ${AP(u,'SSL_PORT')}\nWS: ${AP(u,'WS_PORT')}  WS TLS: ${AP(u,'WSTLS_PORT')}\nUDPGW: 127.0.0.1:${p.UDPGW_PORT}`)+(u.sdns?u.sdns.tun.map(t=>`\n\n${t.name} (SSH over DNS)\nNameserver: ${t.ns}${t.pub?`\nPublic key: ${t.pub}`:''}\nResolver: 8.8.8.8${t.link?`\nSlipNet: ${t.link}`:''}`).join(''):'')}
+return h+(!SUBK(u.kind)?`\nYour account page${u.kind=='ovpn'?' (download your .ovpn file here)':u.kind=='wg'?' (WireGuard QR and .conf file here)':''}:\n${u.sub}\n`:`\nSubscription link (v2rayNG / NekoBox / Hiddify):\n${u.sub}\n`)+(u.kind=='dns'&&u.dns?`\nDNS tunnel + V2Ray\nNameserver: ${u.dns.ns}\nPublic key: ${u.dns.pub}\nResolver: 1.1.1.1 / 8.8.8.8`:'')+(u.kind=='hy2'&&u.hy2?(u.uc&&u.uc.on?`\nUDP Custom (HTTP Custom app)\n${u.uc.line}\n`:'')+`\nHysteria2 (UDP)\nServer: ${u.addr}\nUDP port: ${u.hy2.port}${u.hy2.hop?'\nPort hopping: '+u.hy2.hop:''}\nPassword: ${u.pw}`:'')+(u.kind=='wg'&&u.wg?`\nWireGuard\nServer: ${u.addr}\nUDP port: ${u.wg.port}\nOpen your account page to scan the QR or download the .conf file.`:'')+(u.kind=='ovpn'&&u.ovpn?`\nOpenVPN\nServer: ${u.addr}\nTCP ports: ${u.ovpn.ports.join(', ')}\nHTTP proxy: ${u.addr}:${u.ovpn.proxy}`:'')+(!HS(u.kind)?'':`\nSSH\nHost: ${u.addr}\nSSH: ${p.SSH_PORT}  SSL: ${AP(u,'SSL_PORT')}\nWS: ${AP(u,'WS_PORT')}  WS TLS: ${AP(u,'WSTLS_PORT')}\nUDPGW: 127.0.0.1:${p.UDPGW_PORT}`)+(u.sdns?u.sdns.tun.map(t=>`\n\n${t.name} (SSH over DNS)\nNameserver: ${t.ns}${t.pub?`\nPublic key: ${t.pub}`:''}\nResolver: 8.8.8.8${t.link?`\nSlipNet: ${t.link}`:''}`).join(''):'')}
 function shareCard(u){const W=1080,P=64,cv=document.createElement('canvas');cv.width=W;cv.height=3000;const g=cv.getContext('2d'),ac=(AC[BR.accent]||AC.teal)[1],F='system-ui,-apple-system,"Segoe UI",Roboto,sans-serif',p=u.ports;
 const rr=(x,y,w,h,r,f)=>{g.beginPath();g.moveTo(x+r,y);g.arcTo(x+w,y,x+w,y+h,r);g.arcTo(x+w,y+h,x,y+h,r);g.arcTo(x,y+h,x,y,r);g.arcTo(x,y,x+w,y,r);g.closePath();g.fillStyle=f;g.fill()};
 const fit=(t,max,size,w)=>{let z=size;g.font=`${w} ${z}px ${F}`;while(g.measureText(t).width>max&&z>20){z-=2;g.font=`${w} ${z}px ${F}`}if(g.measureText(t).width>max){while(t.length>3&&g.measureText(t+'…').width>max)t=t.slice(0,-1);t+='…'}return t};
@@ -5879,7 +6206,7 @@ for(let r=0;r<n;r++)for(let c=0;c<n;c++)if(M[r][c])g.fillRect(qx+(c+4)*m,y+36+(r
 g.fillStyle='#e8ecf3';g.font=`700 32px ${F}`;g.textAlign='center';g.fillText(!SUBK(u.kind)?'Scan to open your account page':'Scan the subscription QR',W/2,y+qw+86);g.fillStyle='#8b94a5';g.font=`500 26px ${F}`;g.fillText(u.kind=='dns'?'Usage, expiry and DNS tunnel details':u.kind=='wg'?'Usage, expiry and your WireGuard QR':u.kind=='ovpn'?'Usage, expiry and your .ovpn file':u.kind=='ssh'?'Usage, expiry, SSH details and payloads':'v2rayNG · NekoBox · Hiddify → Add subscription',W/2,y+qw+124);g.textAlign='left';y+=qw+150+28;
 if(u.kind=='dns'&&u.dns)sec('DNS tunnel',[['Nameserver',u.dns.ns||'-'],['Resolver','1.1.1.1 / 8.8.8.8']]);
 if(u.sdns)sec('DNS tunnels (SSH over DNS)',[...u.sdns.tun.map(t=>[t.name,t.ns]),['Resolver','8.8.8.8']]);
-if(u.kind=='hy2'&&u.hy2)sec('Hysteria2 (UDP)',[['Server',u.addr],['UDP port',u.hy2.port],...(u.hy2.hop?[['Port hopping',u.hy2.hop]]:[]),['Password',u.pw]]);
+if(u.kind=='hy2'&&u.uc&&u.uc.on)sec('UDP Custom (HTTP Custom)',[['Line',u.uc.line],['Username',u.name],['Password',u.pw]]);if(u.kind=='hy2'&&u.hy2)sec('Hysteria2 (UDP)',[['Server',u.addr],['UDP port',u.hy2.port],...(u.hy2.hop?[['Port hopping',u.hy2.hop]]:[]),['Password',u.pw]]);
 if(u.kind=='wg'&&u.wg)sec('WireGuard',[['Server',u.addr],['UDP port',u.wg.port]]);
 if(u.kind=='ovpn'&&u.ovpn)sec('OpenVPN',[['Server',u.addr],['TCP ports',u.ovpn.ports.join(', ')],['HTTP proxy',u.ovpn.proxy]]);
 if(HS(u.kind))sec('SSH',[['Host',u.addr],['SSH',p.SSH_PORT],['SSL / TLS',p.SSL_PORT],['WebSocket',p.WS_PORT],['WebSocket TLS',p.WSTLS_PORT],['UDPGW','127.0.0.1:'+p.UDPGW_PORT]]);
@@ -5894,6 +6221,24 @@ function modal(t,fields,fn,intro,wide){const f=$('#mf');f.className='card'+(wide
 $('#md').hidden=false;$('#md').scrollTop=0;if($('#m_ibs'))ibsync();(f.querySelector('input,select,textarea')||{focus(){}}).focus();$('#mc').onclick=()=>$('#md').hidden=true;
 f.onsubmit=async e=>{e.preventDefault();const d={};fields.forEach(x=>d[x[0]]=x[2]=='ibs'?ibget():x[2]=='check'?$('#m_'+x[0]).checked:x[0]=='pw'||x[2]=='area'?$('#m_'+x[0]).value:$('#m_'+x[0]).value.trim());const b=f.querySelector('.pri');b.disabled=true;
 try{await fn(d);$('#md').hidden=true;load()}catch(x){$('#me').textContent=x.message}b.disabled=false}}
+
+const BNHEAD='<font size="5"><b>🚀 <font color="#0ea5e9">R</font><font color="#14b8a6">e</font><font color="#22c55e">X</font><font color="#eab308">U</font><font color="#f97316">I</font> <font color="#8b5cf6">Panel</font> 🚀</b></font><br><font color="#94a3b8">Free &amp; open source VPN panel</font><br><font color="#3b82f6">github.com/chaliraza777/ReXUI</font>';
+function bnSafe(h){const t=document.createElement('template');t.innerHTML=h;const ok={FONT:1,B:1,I:1,U:1,BR:1,SMALL:1,BIG:1,CENTER:1,STRONG:1,EM:1};
+[...t.content.querySelectorAll('*')].reverse().forEach(e=>{if(!ok[e.tagName]){e.replaceWith(...e.childNodes);return}[...e.attributes].forEach(a=>{const n=a.name.toLowerCase();if(!(e.tagName=='FONT'&&(n=='color'||n=='size')&&/^#?[A-Za-z0-9]{1,20}$/.test(a.value)))e.removeAttribute(a.name)})});
+return t.innerHTML}
+function bnPv(on,m){return BNHEAD+(on&&m.trim()?'<br><br>'+bnSafe(m.trim().split('\n').join('<br>')):'')}
+function bnPill(){const s=D.set||{},on=!!s.bn_on;return `<span class="rxbn" data-bn role="button" tabindex="0" aria-label="SSH banner settings">✨ SSH Banner <span class="bd${on?'':' off'}">${on?'MESSAGE ON':'MESSAGE OFF'}</span><span class="sw${on?' on':''}" data-bnt role="switch" aria-checked="${on}" aria-label="Your message on or off" title="Your message on/off (the ReXUI Panel line is always shown)"></span></span>`}
+async function bnToggle(){const s=D.set||{};try{await api('api/banner',{on:!s.bn_on,msg:s.bn_msg||''});s.bn_on=!s.bn_on;toast(s.bn_on?'Banner message on':'Banner message off (ReXUI line stays)');us()}catch(x){toast(x.message,1)}}
+function bnModal(){const s=D.set||{},f=$('#mf');f.className='card';f.innerHTML=`<div style="display:flex;align-items:center;justify-content:space-between;gap:10px"><h2 style="margin:0">✨ SSH Banner</h2><label class="ck" style="margin:0"><input type="checkbox" id="bnon"${s.bn_on?' checked':''}> Your message on</label></div>
+<p class="note" style="margin-top:6px">SSH users see this when they connect (HTTP Custom, HTTP Injector and similar apps). It applies to all SSH users, including SSH WebSocket, SSL and the DNS tunnels.</p>
+<label style="margin-top:12px">Always at the top</label><div class="bnfix">${BNHEAD}</div>
+<label for="bnmsg" style="margin-top:12px">Your message</label><textarea id="bnmsg" maxlength="2000" spellcheck="false" style="min-height:110px;font:13px/1.5 ui-monospace,monospace" placeholder="Welcome to My VPN&#10;Renew / support: 03xx-xxxxxxx">${X(s.bn_msg||'')}</textarea>
+<p class="note" style="margin-top:4px">Colours and bold work: <code>&lt;font color="red"&gt;</code> <code>&lt;b&gt;</code> <code>&lt;i&gt;</code>. Each new line becomes a new line.</p>
+<label style="margin-top:12px">Preview (what users see)</label><div class="bnpv" id="bnpv"></div>
+<div class="err" id="me"></div><div class="mr"><button type="button" class="btn" id="mc">Cancel</button><button class="btn pri">Save</button></div>`;
+const pv=()=>$('#bnpv').innerHTML=bnPv($('#bnon').checked,$('#bnmsg').value);pv();$('#bnmsg').oninput=pv;$('#bnon').onchange=pv;
+$('#md').hidden=false;$('#md').scrollTop=0;$('#mc').onclick=()=>$('#md').hidden=true;
+f.onsubmit=async e=>{e.preventDefault();const b=f.querySelector('.pri');b.disabled=true;try{await api('api/banner',{on:$('#bnon').checked,msg:$('#bnmsg').value});s.bn_on=$('#bnon').checked;s.bn_msg=$('#bnmsg').value;$('#md').hidden=true;toast('SSH banner saved');load()}catch(x){$('#me').textContent=x.message}b.disabled=false}}
 let IBSEL=new Set();
 function ibpick(x){const L=D.ibs||[],v=x[4];IBSEL=new Set(v==null?[]:v.filter(i=>L.some(y=>y.id==i)));
 if(!L.length)return `<label>${x[1]}</label><p class="note" style="margin:0">No inbounds yet. Make one in Inbounds first, then attach it here.</p>`;
@@ -5916,7 +6261,7 @@ const ikv=(k,v)=>`<div class="kv"><span>${k}</span><b>${X(v)}</b></div>`;
 function ibp(first){const L=D.ibs||[],h=JSON.stringify([L,D.h443&&D.h443.on,D.hls,Math.floor(Date.now()/60000)]);if(!first&&h==IBH)return;IBH=h;
 const miss=['xhttp-tls','tcp-tls','trojan','reality','xhttp','cdn-tls','cdn'].some(b=>!L.some(x=>x.b==b)),tot=L.reduce((a,x)=>a+x.users,0);
 $('#pg').innerHTML=`<div class="card mb ibsc"><div class="ibs3"><div><span>Total inbounds</span><b>${L.length}</b></div><div><span>Turned on</span><b>${L.filter(x=>x.on).length}</b></div><div><span>Configs given to users</span><b>${tot}</b></div></div></div>
-<div class="card ibc"><div class="ibtop"><button class="btn pri" id="iba">${I('plus',15)}Add Inbound</button><input id="ibq" placeholder="Search" value="${X(IBQ)}" autocomplete="off"><span class="ibq1">${L.some(x=>x.qk)&&QK.every(k=>L.some(x=>x.qk==k))?'':`<button class="btn qk" id="ibqa" title="Adds 7 inbounds (VLESS / Trojan, TLS and Reality) on free ports">${I('bolt',15)}1-click all protocols</button>`}${L.some(x=>x.qk)?`<button class="btn qk on" id="ibqd" title="Removes only the inbounds made by 1-click">${I('del',15)}Remove 1-click (${L.filter(x=>x.qk).length})</button>`:''}</span></div>
+<div class="card ibc"><div class="ibtop"><button class="btn pri" id="iba">${I('plus',15)}Add Inbound</button><input id="ibq" placeholder="Search" value="${X(IBQ)}" autocomplete="off"><span class="ibq1">${L.some(x=>x.qk)&&QK.every(k=>L.some(x=>x.qk==k))?'':`<button class="btn qk" id="ibqa" title="Adds one inbound of every kind you do not have yet (VLESS and Trojan, TCP, XHTTP, WS, HTTPUpgrade, with TLS, Reality and without TLS) on free ports">${I('bolt',15)}1-click all protocols</button>`}${L.some(x=>x.qk)?`<button class="btn qk on" id="ibqd" title="Removes only the inbounds made by 1-click">${I('del',15)}Remove 1-click (${L.filter(x=>x.qk).length})</button>`:''}</span></div>
 ${D.h443&&D.h443.on?`<p class="note ibnote">443 mode is on: TLS inbounds also work on 443, XHTTP without TLS also on 80 (when they use the main path).</p>`:''}
 ${L.length?hbar(L):''}<div class="ibtw"><table class="ibtab"><thead><tr><th>Inbound name</th><th>Protocol</th><th>Port</th><th class="hcol">Status</th><th>Transport</th><th>Users</th><th>On</th><th class="r">Actions</th></tr></thead><tbody>
 ${L.map((x,i)=>({x,i})).filter(o=>!IBQ||(o.x.name+' '+o.x.port+' '+o.x.proto+' '+NETN(o.x)+' '+o.x.sec).toLowerCase().includes(IBQ.toLowerCase())).map(({x})=>`<tr class="${x.on?'':'off'}">
@@ -6140,7 +6485,7 @@ function tools(){tools2();if($('#stm'))$('#stm').textContent=D.stime}
 function stb(){tools();featTick();const b=$('#bkl');if(!b)return;const L=D.backups||[];b.innerHTML=L.length?`<p class="note" style="margin:12px 0 0">Automatic daily backups on the server (last 7): ${L.map(X).join(', ')}. Restore one with <b style="color:var(--t)">menu</b> → Backup / Restore.</p>`:''}
 function st(){const d=D,c=d.cert,s=d.set,p=d.ports,url=`https://${c.domain||location.hostname}:${d.port}/${d.path}/`;
 const kv=(k,v)=>`<div class="kv"><span>${k}</span><b>${X(v)}</b></div>`;
-const SG=[['general','General',[['general','General']]],['proto','Protocols',[['xray','Xray'],['cdn','CDN'],['ovpn','OpenVPN'],['hy2','UDP'],['wg','WireGuard'],['dns','DNS']]],['users','Users',[['sub','Sub page'],['pay','Payloads']]],['net','Network ports',[['ports','Ports and 443 mode']]],['alerts','Telegram alerts',[['telegram','Telegram']]],['server','Server',[['check','Server check'],['tools','Tools'],['backup','Backup'],['logs','Logs']]]],ST=SG.flatMap(g=>g[2].map(t=>[t[0],t[1],g[0]]));
+const SG=[['general','General',[['general','General']]],['proto','Protocols',[['xray','Xray'],['cdn','CDN'],['ovpn','OpenVPN'],['hy2','UDP Custom'],['wg','WireGuard'],['dns','DNS']]],['users','Users',[['sub','Sub page'],['pay','Payloads']]],['net','Network ports',[['ports','Ports and 443 mode']]],['alerts','Telegram alerts',[['telegram','Telegram']]],['server','Server',[['check','Server check'],['tools','Tools'],['backup','Backup'],['logs','Logs']]]],ST=SG.flatMap(g=>g[2].map(t=>[t[0],t[1],g[0]]));
 $('#pg').innerHTML=`<div class="stabs" role="tablist" aria-label="Settings sections">${SG.map(g=>`<button type="button" role="tab" data-sg="${g[0]}">${g[1]}</button>`).join('')}</div><div class="ssub" role="tablist" aria-label="Section parts">${ST.map(t=>`<button type="button" role="tab" data-stab="${t[0]}" data-g="${t[2]}">${t[1]}</button>`).join('')}</div><div class="sg"><div class="card tabx gl" id="glc"><div class="lab">${I('gear',15)}General settings</div><div class="gll">${GL.map(g=>`<button type="button" class="glr" data-gs="${g[0]}">${I(g[2],18)}<span><b>${g[1]}</b><small>${g[3]}</small></span><span class="gla" aria-hidden="true">›</span></button>`).join('')}</div></div><div class="tabx glb" id="glb"><button type="button" class="btn sm" id="glback">‹ All general settings</button></div>
 <form class="card" id="cf"><div class="lab">${I('cert',15)}SSL certificate (panel + Xray)</div>${kv('Current',c.src)}${kv('Name',c.name||'-')}${kv('Expires',c.exp||'-')}
 <p class="note" style="margin-top:12px">Paste the certificate (fullchain) and private key for your domain. The domain's A record must point to this server (on Cloudflare use DNS only). The panel restarts with the new certificate after saving.</p>
@@ -6162,14 +6507,14 @@ $('#pg').innerHTML=`<div class="stabs" role="tablist" aria-label="Settings secti
 <label for="jin">Interval (ms)</label><input id="jin" value="${X(s.jint||'10-20')}" placeholder="10-20">
 <label class="ck"><input type="checkbox" id="jsn"${s.jnoise?' checked':''}> Noises (random UDP packets before QUIC / UDP)</label>
 <div class="err" id="jse"></div><button class="btn pri">Save</button></form>
-<form class="card" id="hysc"><div class="lab">${I('bolt',15)}UDP (Hysteria2)</div>${d.hy?`<p class="note" style="margin-top:8px">Hysteria2 runs on UDP ${X(d.ports.HY_PORT)}${d.ports.HY_HOP?' with port hopping on '+X(d.ports.HY_HOP):''}. It uses the same certificate as Xray. Each UDP user logs in with their own username and password.</p>
-${D.svc.filter(x=>x.unit=='rexui-hy2').map(x=>kv(x.name+' · '+x.port,x.st=='RUNNING'?'Running':x.st=='FAILED'?'Failed':'Idle')).join('')}
-<label for="hybw">Max speed per UDP user (Mbps, 0 = no limit)</label><input id="hybw" type="number" min="0" max="10000" inputmode="numeric" value="${X(s.hy_bw||0)}">
+<form class="card" id="hysc"><div class="lab">${I('bolt',15)}UDP Custom (HTTP Custom + Hysteria2)</div><p class="note" style="margin-top:8px"><b style="color:var(--t)">UDP Custom</b> (HTTP Custom app, UDP Custom mode) is always on: users paste <code>SERVER:1-65535@user:pass</code>. Every UDP port goes to it, except the ports other services use.</p>${d.hy?`<p class="note" style="margin-top:8px">Hysteria2 runs on UDP ${X(d.ports.HY_PORT)}${d.ports.HY_HOP?' with port hopping on '+X(d.ports.HY_HOP):''}. It uses the same certificate as Xray. Each UDP user logs in with their own username and password.</p>
+${D.svc.filter(x=>x.unit=='rexui-hy2'||x.unit=='rexui-udpc').map(x=>kv(x.name+' · '+x.port,x.st=='RUNNING'?'Running':x.st=='FAILED'?'Failed':'Idle')).join('')}
+<label for="hybw">Max speed per UDP Custom user (Mbps, 0 = no limit)</label><input id="hybw" type="number" min="0" max="10000" inputmode="numeric" value="${X(s.hy_bw||0)}">
 <p class="note">Hysteria2 sends very fast. A limit stops one UDP user from taking the whole server line. Example: 30 on a 1 Gbps server with many users.</p>
 <div class="err" id="hyse"></div><button class="btn pri">Save</button>
 <p class="note">Change the UDP port or the port hopping range from menu → Port change on the server. Open them in your provider firewall as UDP.</p>`:`<p class="note bad" style="margin-top:8px">Hysteria2 is not installed on this server yet. Run the installer again (it keeps all users and settings) to add it.</p>`}</form>
 <div class="card" id="wgsc"><div class="lab">${I('wg',15)}WireGuard</div>${d.wg?`<p class="note" style="margin-top:8px">WireGuard runs on UDP ${X(d.ports.WG_PORT||51820)}. Each WireGuard user has their own keys and address (10.66.x.x). Users scan the QR in the WireGuard app or import the .conf file.</p>
-${D.svc.filter(x=>x.unit=='rexui-wg').map(x=>kv(x.name+' · '+x.port,x.st=='RUNNING'?'Running':x.st=='FAILED'?'Failed':'Idle')).join('')}${kv('WireGuard users',D.users.filter(u=>u.kind=='wg').length)}
+${D.svc.filter(x=>x.unit=='rexui-wg').map(x=>kv(x.name+' · '+x.port,x.st=='RUNNING'?'Running':x.st=='FAILED'?'Failed':'Idle')).join('')}${kv('WireGuard Users',D.users.filter(u=>u.kind=='wg').length)}
 <p class="note">Allow UDP ${X(d.ports.WG_PORT||51820)} in your provider firewall. WireGuard needs the kernel module: most KVM servers have it, OpenVZ / LXC servers often do not.</p>`:`<p class="note bad" style="margin-top:8px">WireGuard is not installed on this server yet. Run the installer again (it keeps all users and settings) to add it.</p>`}</div>
 ${(()=>{const n=d.dns||{},f=n.fd||{slip:{},vay:{}},any=n.on||f.slip.on||f.vay.on;
 const sv=u=>{const x=D.svc.find(x=>x.unit==u);return !x?'':x.st=='RUNNING'?'<b style="color:var(--g,#1f9d55)">● Running</b>':x.st=='FAILED'?'<b style="color:var(--r,#d33)">● Failed</b>':'<b>Starting…</b>'};
@@ -6307,7 +6652,7 @@ ${d.cdn.dom?`<div class="kv"><span>Status</span><b class="ok">On · ${X(d.cdn.do
 <div class="card" id="h4c"><div class="ct"><div class="lab">${I('net',15)}443 mode (HAProxy)</div><button type="button" class="btn sm${d.h443.on?'':' pri'}" id="h4b"${d.h443.has||d.h443.on?'':' disabled'}>${d.h443.on?'Turn off':'Turn on'}</button></div>
 <div class="kv"><span>Status</span><b class="${d.h443.on?'ok':d.h443.want?'bad':''}">${d.h443.on?'On':d.h443.has?'Off':'Off · HAProxy not installed'}</b></div>
 ${d.h443.err&&!d.h443.on?`<p class="note bad" style="margin-top:8px">${X(d.h443.err)}</p>`:''}
-<p class="note" style="margin-top:8px">One port for everything, for networks that only allow 443 and 80. <b style="color:var(--t)">443</b>: SSH SSL, SSH WS TLS, VLESS XHTTP TLS, VLESS TCP TLS, Trojan, OpenVPN, with any SNI. <b style="color:var(--t)">80</b>: SSH WS, VLESS XHTTP, website. The old ports keep working, users see them as a second choice. Reality keeps its own port. Hysteria2 (UDP) and the DNS tunnel do not change.</p>
+<p class="note" style="margin-top:8px">One port for everything, for networks that only allow 443 and 80. <b style="color:var(--t)">443</b>: SSH SSL, SSH WS TLS, VLESS XHTTP TLS, VLESS TCP TLS, Trojan, OpenVPN, with any SNI. <b style="color:var(--t)">80</b>: SSH WS, VLESS XHTTP, website${(D.h443.xtra||[]).length?` (also on ${D.h443.xtra.join(", ")}, for Cloudflare HTTP ports)`:""}. The old ports keep working, users see them as a second choice. Reality keeps its own port. Hysteria2 (UDP) and the DNS tunnel do not change.</p>
 <p class="note">Turning it on checks itself (SSL, WebSocket and XHTTP through HAProxy) and goes back to the old setup if anything fails. Xray restarts once, so V2Ray users reconnect.</p></div>
 <div class="card" id="prc"><div class="ct"><div class="lab">${I('net',15)}Ports</div><button type="button" class="btn sm" id="prr">${I('refresh',14)}Refresh</button></div><div id="prt"><p class="note">Loading...</p></div>
 <p class="note">To change a port, run <b style="color:var(--t)">menu</b> on the server and open Port change.</p>
@@ -6449,7 +6794,7 @@ if(r.ok){$('#lp').value='';$('#lc').value='';$('#lcw').hidden=true;$('#capw').hi
 if(j.captcha)capShow(j.captcha);if(j.needcap&&!j.need2fa){$('#le').textContent=j.e;$('#lcap').focus();return}
 if(j.need2fa){const first=$('#lcw').hidden;$('#lcw').hidden=false;$('#lc').focus();$('#le').textContent=first?'':j.e;return}$('#le').textContent=j.e||'Error '+r.status};
 load();setInterval(()=>{if(!document.hidden&&!$('#app').hidden)load()},3000);
-const SXS=[['Overview','page','ov','dashboard graphs cpu ram speed traffic top users protocol'],['V2Ray users','page','us:v2ray','users list vless reality'],['Inbounds','page','ib','inbound inbounds add port protocol xhttp tcp tls reality trojan cdn config'],['SSH users','page','us:ssh','users list ssh'],['OpenVPN users','page','us:ovpn','users list openvpn ovpn vpn certificate'],['UDP users','page','us:hy2','users list udp hysteria hysteria2 hy2'],['WireGuard users','page','us:wg','users list wireguard wg conf qr'],['DNS users','page','us:dns','users list dns dnstt slowdns tunnel domain'],['Online','page','on','online connected kick ip'],['Security','page','sc','sessions devices login history activity log'],['Settings','page','st','settings'],
+const SXS=[['Overview','page','ov','dashboard graphs cpu ram speed traffic top users protocol'],['V2Ray Users','page','us:v2ray','users list vless reality'],['Inbounds','page','ib','inbound inbounds add port protocol xhttp tcp tls reality trojan cdn config'],['SSH Users','page','us:ssh','users list ssh'],['OpenVPN Users','page','us:ovpn','users list openvpn ovpn vpn certificate'],['UDP Custom Users','page','us:hy2','users list udp hysteria hysteria2 hy2'],['WireGuard Users','page','us:wg','users list wireguard wg conf qr'],['DNS Users','page','us:dns','users list dns dnstt slowdns tunnel domain'],['Online','page','on','online connected kick ip'],['Security','page','sc','sessions devices login history activity log'],['Settings','page','st','settings'],
 ['SSL certificate','set','xray cf','cert certificate domain lets encrypt tls'],['Xray defaults (SNI, host, path, Reality)','set','xray xf','sni host path reality xhttp keys'],['Routing (torrent, ads, WARP, port 25)','set','xray rf','routing block torrent ads warp smtp port 25'],
 ['Fake website','set','general fsc','fake website decoy camouflage port 80'],['Reality target finder','set','xray rfc','reality target sni finder best'],['Panel login and 2FA','set','general pf','password username login 2fa two factor'],
 ['Appearance (brand, colour, theme)','set','general apf','brand logo colour color accent theme dark black amoled tagline'],['Phone app','set','general pwc','pwa install app home screen'],['Panel and ports','set','general ppc','ports url'],
@@ -6531,7 +6876,7 @@ const CP=[];const cp=t=>{CP.push(t);return CP.length-1};
 const cbox=(l,v,qr=true)=>{const i=cp(v);return `<div class="cb"><div class="cbh"><small>${X(l)}</small><span style="display:flex;gap:6px">${qr?`<button class="btn" data-qr="${i}" data-ql="${X(l)}">QR</button>`:''}<button class="btn" data-cp="${i}">Copy</button></span></div><button class="code" data-cp="${i}" aria-label="Copy ${X(l)}">${X(v)}</button></div>`};
 const row=(k,v)=>`<div class="row"><span>${k}</span><b>${X(v)}</b></div>`;
 const p=U.ports,h=U.whost,pct=U.lim?Math.min(100,U.used/(U.lim*1073741824)*100):0;
-let left='No expiry';if(U.fdays)left=`Starts when you first connect (${U.fdays} day${U.fdays==1?'':'s'})`;else if(U.expts){const h=Math.ceil((U.expts*1000-Date.now())/36e5);left=h>0?`${U.exp} (${h} hour${h==1?'':'s'} left)`:`${U.exp} (expired)`}else if(U.exp!='never'){const d=Math.ceil((new Date(U.exp+'T23:59:59')-new Date())/864e5);left=d>=0?`${U.exp} (${d} day${d==1?'':'s'} left)`:`${U.exp} (expired)`}
+let left='No expiry';if(U.fdays)left=`Starts when you first connect (${U.fdays} day${U.fdays==1?'':'s'})`;else if(U.expts){const h=Math.ceil((U.expts*1000-Date.now())/36e5);left=h<=0?`${U.exp} (expired)`:h<48?`${U.exp} (${h} hour${h==1?'':'s'} left)`:`${U.exp} (${Math.floor(h/24)} days${h%24?' '+h%24+' h':''} left)`}else if(U.exp!='never'){const d=Math.ceil((new Date(U.exp+'T23:59:59')-new Date())/864e5);left=d>=0?`${U.exp} (${d} day${d==1?'':'s'} left)`:`${U.exp} (expired)`}
 const pl=[`GET / HTTP/1.1[crlf]Host: ${h}[crlf]Upgrade: websocket[crlf][crlf]`,`GET wss://bug.com [protocol][crlf]Host: ${h}[crlf]Upgrade: websocket[crlf][crlf]`,`GET / HTTP/1.1[crlf]Host: ${h}[crlf]Connection: Upgrade[crlf]Upgrade: websocket[crlf][crlf]`,`GET / HTTP/1.1[crlf]Host: ${h}[crlf]Upgrade: websocket[crlf]User-Agent: Mozilla/5.0[crlf][crlf]`,`GET http://${h}/ HTTP/1.1[crlf]Host: ${h}[crlf]Upgrade: websocket[crlf][crlf]`,`CONNECT ${h}:${p.WS_PORT} HTTP/1.1[crlf]Host: ${h}[crlf][crlf]`];
 const AC={blue:['#1f6feb','#4c8dff'],teal:['#0d9488','#2dd4bf'],green:['#15803d','#4ade80'],purple:['#7c3aed','#a78bfa'],pink:['#db2777','#f472b6'],orange:['#ea580c','#fb923c'],indigo:['#4f46e5','#818cf8']},ac=AC[U.accent]||AC.teal;
 document.getElementById('acs').textContent=`:root{--a:${ac[0]}}@media(prefers-color-scheme:dark){:root{--a:${ac[1]}}}`;if(U.brand)document.title=U.brand+' · My account';
@@ -6543,7 +6888,7 @@ document.getElementById('app').innerHTML=`<div class="top"><b>My account</b><b c
 <div class="big">${fb(U.used)} <span>of ${U.lim?U.lim+' GB':'unlimited'}</span></div>${U.lim?`<div class="bar"><i style="width:${pct}%;background:${pct>90?'var(--r)':pct>75?'var(--y)':'var(--a)'}"></i></div>`:''}
 ${row('Upload',fb(U.up))}${row('Download',fb(U.down))}${row('Expires',left)}${row('Devices allowed',U.dev||'Unlimited')}</div>
 ${H.length?`<div class="card"><div class="lab">Daily usage (30 days)</div><div class="uch" role="img" aria-label="Daily data usage">${H.map(x=>`<i title="${x[0]}: ${fb(x[1]+x[2])}"><b style="height:${(x[1]/HM*100).toFixed(1)}%"></b><u style="height:${(x[2]/HM*100).toFixed(1)}%"></u></i>`).join('')}</div><div class="uax"><span>${H[0][0].slice(5)}</span><span>Today ${fb(H[H.length-1][1]+H[H.length-1][2])}</span></div></div>`:''}
-${U.kind=="v2ray"||U.kind=="both"||U.kind=="hy2"?`<div class="card"><div class="lab">Subscription</div><p class="note">Add this link in v2rayNG, NekoBox or Hiddify (Subscription → Add). The app updates your configs automatically.${U.kind=="hy2"?" Your account uses Hysteria2 (UDP). If it does not connect, your network may block UDP.":""}</p>${cbox('Subscription link',U.sub,false)}<div class="qr">${RXQR.svg(U.sub,260)}</div>${U.jsub?`<p class="note" style="margin-top:14px">JSON link: full configs with TLS fragment, for v2rayNG / v2rayN (Subscription → Add, it works like the normal link). Use it if the normal link is blocked.</p>${cbox('JSON subscription',U.jsub,false)}`:''}</div>
+${U.kind=="hy2"&&U.uc&&U.uc.on?`<div class="card"><div class="lab">UDP Custom (HTTP Custom app)</div><p class="note">Open HTTP Custom, turn on <b>UDP Custom</b> and paste this line. Tap to copy.</p>${cbox("UDP Custom",U.uc.line,false)}</div>`:""}${U.kind=="v2ray"||U.kind=="both"||U.kind=="hy2"?`<div class="card"><div class="lab">Subscription</div><p class="note">Add this link in v2rayNG, NekoBox or Hiddify (Subscription → Add). The app updates your configs automatically.${U.kind=="hy2"?" Your account uses Hysteria2 (UDP). If it does not connect, your network may block UDP.":""}</p>${cbox('Subscription link',U.sub,false)}<div class="qr">${RXQR.svg(U.sub,260)}</div>${U.jsub?`<p class="note" style="margin-top:14px">JSON link: full configs with TLS fragment, for v2rayNG / v2rayN (Subscription → Add, it works like the normal link). Use it if the normal link is blocked.</p>${cbox('JSON subscription',U.jsub,false)}`:''}</div>
 <div class="card"><div class="lab">Get the app</div><p class="note">Install one of these apps, then add the subscription link above.</p><div class="apps">
 <a href="https://github.com/2dust/v2rayNG/releases/latest" target="_blank" rel="noopener">v2rayNG<small>Android</small></a><a href="https://github.com/MatsuriDayo/NekoBoxForAndroid/releases/latest" target="_blank" rel="noopener">NekoBox<small>Android</small></a><a href="https://github.com/hiddify/hiddify-app/releases/latest" target="_blank" rel="noopener">Hiddify<small>Android · iPhone · PC</small></a></div>
 <a class="wide" href="hiddify://import/${encodeURI(U.sub)}#${encodeURIComponent(U.brand||'ReXUI')}">Already have Hiddify? Tap to add your subscription</a></div>
@@ -6699,6 +7044,22 @@ LimitNOFILE=65535
 [Install]
 WantedBy=multi-user.target
 S
+cat > /etc/systemd/system/rexui-udpc.service <<'S'
+[Unit]
+Description=ReXUI UDP Custom (Hysteria v1, HTTP Custom app)
+After=network-online.target tunnel-panel.service
+Wants=network-online.target
+[Service]
+Type=simple
+WorkingDirectory=/etc/tunnel/udpc
+Environment=HY1_EPRO_AUTH=1
+ExecStart=/usr/local/bin/hysteria1 server --no-check --log-level warn -c /etc/tunnel/udpc/config.json
+Restart=always
+RestartSec=3
+LimitNOFILE=65535
+[Install]
+WantedBy=multi-user.target
+S
 cat > /etc/systemd/system/rexui-wg.service <<'S'
 [Unit]
 Description=ReXUI WireGuard (UDP)
@@ -6735,6 +7096,19 @@ chmod 644 $C/xray.crt; chmod 600 $C/xray.key
 systemctl is-active --quiet tunnel-panel 2>/dev/null && systemd-run --quiet --on-active=3 /bin/systemctl restart tunnel-panel >/dev/null 2>&1 || true
 exit 0
 DEPM
+cat > $LIB/acme-443.sh <<'A443'
+#!/bin/bash
+# Let's Encrypt checks on port 443 (TLS-ALPN) while acme.sh listens on 47443.
+# 443 mode: HAProxy already sends those checks to 47443. Otherwise port 443 is sent there for a few seconds.
+[ -f /etc/tunnel/h443.on ] && systemctl is-active --quiet haproxy && exit 0
+for f in iptables ip6tables; do
+  command -v $f >/dev/null || continue
+  if [ "$1" = pre ]; then $f -w -t nat -C PREROUTING -p tcp --dport 443 -j REDIRECT --to-ports 47443 2>/dev/null || $f -w -t nat -I PREROUTING 1 -p tcp --dport 443 -j REDIRECT --to-ports 47443 2>/dev/null
+  else while $f -w -t nat -D PREROUTING -p tcp --dport 443 -j REDIRECT --to-ports 47443 2>/dev/null; do :; done; fi
+done
+exit 0
+A443
+chmod 755 $LIB/acme-443.sh
 cat > $LIB/cert.sh <<'CERTM'
 #!/bin/bash
 [ "$EUID" -ne 0 ] && { echo "Please run as root"; exit 1; }
@@ -6766,10 +7140,27 @@ domcert(){
   IP=$(myip); DI=$(getent ahostsv4 "$dm" | awk '{print $1; exit}')
   [ "$DI" = "$IP" ] || { echo "Domain points to '$DI' but this server is '$IP'. Fix the A record (Cloudflare: DNS only)"; return; }
   need || return
-  if [ -f /etc/tunnel/fsite.on ]; then MODE="--webroot /etc/tunnel/acme-www"; mkdir -p /etc/tunnel/acme-www; else free80 || return; MODE="--standalone --httpport 80"; fi
-  $A --issue -d "$dm" $MODE --server letsencrypt --keylength ec-256 --force \
-    || { echo "Failed. Is port 80 allowed in your provider firewall?"; return; }
-  inst "$dm" domain
+  if [ -f /etc/tunnel/fsite.on ]; then MODE="--webroot /etc/tunnel/acme-www"; mkdir -p /etc/tunnel/acme-www; elif free80; then MODE="--standalone --httpport 80"; else MODE=; fi
+  if [ -n "$MODE" ] && $A --issue -d "$dm" $MODE --server letsencrypt --keylength ec-256 --force; then inst "$dm" domain; return; fi
+  echo; echo "Port 80 did not work. Trying port 443 instead (TLS-ALPN)..."
+  if $A --issue -d "$dm" --alpn --tlsport 47443 --server letsencrypt --keylength ec-256 --force --pre-hook "$LIB/acme-443.sh pre" --post-hook "$LIB/acme-443.sh post"; then
+    inst "$dm" domain; echo "This certificate renews through port 443."; return; fi
+  $LIB/acme-443.sh post >/dev/null 2>&1
+  echo "Failed on port 80 and port 443. Open port 80 or 443 in your provider firewall, or use option 5 (Cloudflare DNS, needs no open port)."
+}
+cfcert(){
+  read -rp "Domain: " dm; dm=${dm,,}
+  [[ $dm =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$ ]] || { echo "Invalid domain"; return; }
+  IP=$(myip); DI=$(getent ahostsv4 "$dm" | awk '{print $1; exit}')
+  [ "$DI" = "$IP" ] || echo "Note: $dm points to '$DI', this server is '$IP'. The certificate is still made, but users need the A record to point here (Cloudflare: DNS only)."
+  echo "Make a token: Cloudflare → My Profile → API Tokens → Create Token → 'Edit zone DNS' → your domain → Create."
+  echo "The token is saved only on this server (for renewals). Do not share it in chats."
+  read -rsp "Cloudflare API token: " tk; echo
+  [ -n "$tk" ] || { echo "No token"; return; }
+  need || return
+  CF_Token="$tk" $A --issue --dns dns_cf -d "$dm" --server letsencrypt --keylength ec-256 --force \
+    || { echo "Failed. Check that the token has 'Edit zone DNS' for this domain."; return; }
+  inst "$dm" domain; echo "This certificate renews through Cloudflare DNS (no open port needed)."
 }
 own(){
   echo "1) File path  2) Paste"; read -rp "Option: " m
@@ -6802,13 +7193,14 @@ while true; do
 
 ===== SSL CERTIFICATE (panel + Xray) =====
 1) Your own certificate (file path or paste)
-2) Domain cert (Let's Encrypt, auto-renew)
+2) Domain cert (Let's Encrypt, auto-renew: port 80, or 443 if 80 is closed)
 3) Renew now
 4) Status
+5) Domain cert with Cloudflare DNS (no open port needed, asks for a token once)
 0) Back
 T
   read -rp "Option: " o
-  case $o in 1) own;; 2) domcert;; 3) renew;; 4) status;; 0) exit;; esac
+  case $o in 1) own;; 2) domcert;; 3) renew;; 4) status;; 5) cfcert;; 0) exit;; esac
 done
 CERTM
 cat > /usr/local/bin/menu <<'MAINM'
@@ -6828,7 +7220,7 @@ hr(){ echo -e "${D}  ───────────────────�
 info(){
   . $CF; local U H
   U=$(url)
-  echo -e "${W}  ReXUI v2.0.5 · Current Settings${N}"; hr
+  echo -e "${W}  ReXUI v2.0.6 · Current Settings${N}"; hr
   kv "Panel user" "$(python3 $PY user) ${D}(hash only, option 4 sets a new one)${N}"
   kv "Panel port" "$PANEL_PORT"
   kv "Web path" "/$WEB_PATH/"
@@ -6838,6 +7230,7 @@ info(){
   kv "Panel" "$(on tunnel-panel)"; kv "Xray" "$(on xray)"; kv "stunnel" "$(on stunnel4)"; kv "SSH WS" "$(on ws-ssh)"; kv "UDPGW" "$(on badudp)"
   [ -f /etc/tunnel/h443.on ] && kv "HAProxy" "$(on haproxy)"
   [ -x /usr/local/bin/hysteria ] && kv "Hysteria2" "$(on rexui-hy2)"
+  [ -x /usr/local/bin/hysteria1 ] && kv "UDP Custom" "$(on rexui-udpc)"
   command -v wg >/dev/null && kv "WireGuard" "$(on rexui-wg)"
   [ -x /usr/local/bin/dnstt-server ] && kv "SlowDNS" "$(on rexui-dns)"
   [ -x /usr/local/bin/slipstream-server ] && kv "Slipstream" "$(on rexui-slip)"
@@ -6849,6 +7242,7 @@ info(){
   kv "SSH" "$SSH_PORT"; kv "SSL" "$SSL_PORT"; kv "SSH WS" "$WS_PORT"; kv "SSH WS TLS" "$WSTLS_PORT"; kv "UDPGW" "127.0.0.1:$UDPGW_PORT"
   [ -f /etc/systemd/system/rexui-ovpn@.service ] && { kv "OpenVPN TCP" "${OVPN1_PORT:-1194}, ${OVPN2_PORT:-110}"; kv "HTTP proxy" "${SQUID_PORT:-3128}"; }
   [ -x /usr/local/bin/hysteria ] && kv "Hysteria2 UDP" "${HY_PORT:-443} (hopping ${HY_HOP:-20000-30000})"
+  [ -x /usr/local/bin/hysteria1 ] && kv "UDP Custom" "${UC_PORT:-36712} (app: IP:1-65535@user:pass)"
   command -v wg >/dev/null && kv "WireGuard UDP" "${WG_PORT:-51820}"
   python3 -c 'import json;L=[x for x in json.load(open("/etc/tunnel/inbounds.json")) if x.get("on",True)]
 print("\n".join("%s\t%s"%(x["port"],x["name"]) for x in L) or "-\tno inbounds yet (panel → Inbounds)")' 2>/dev/null | while IFS=$'\t' read -r p n; do kv "V2Ray $p" "$n"; done
@@ -6928,14 +7322,14 @@ srv(){
 
 ===== SERVICE RESTART =====
 1) All   2) SSH   3) stunnel4 (SSL + WS TLS)   4) SSH WS
-5) UDPGW   6) Xray   7) Panel   8) Fail2ban   9) OpenVPN + HTTP proxy   10) Hysteria2   11) DNS tunnels   12) WireGuard   0) Back
+5) UDPGW   6) Xray   7) Panel   8) Fail2ban   9) OpenVPN + HTTP proxy   10) Hysteria2 + UDP Custom   11) DNS tunnels   12) WireGuard   0) Back
 T
   read -rp "Option: " o
   case $o in
-    1) systemctl restart ssh 2>/dev/null || systemctl restart sshd; systemctl restart stunnel4 ws-ssh badudp xray tunnel-panel fail2ban; systemctl restart 'rexui-ovpn@*' squid rexui-hy2 2>/dev/null; command -v wg >/dev/null && systemctl restart rexui-wg 2>/dev/null; for s in rexui-dns rexui-slip rexui-vay; do systemctl is-enabled --quiet $s 2>/dev/null && systemctl restart $s; done;;
+    1) systemctl restart ssh 2>/dev/null || systemctl restart sshd; systemctl restart stunnel4 ws-ssh badudp xray tunnel-panel fail2ban; systemctl restart 'rexui-ovpn@*' squid rexui-hy2 rexui-udpc 2>/dev/null; command -v wg >/dev/null && systemctl restart rexui-wg 2>/dev/null; for s in rexui-dns rexui-slip rexui-vay; do systemctl is-enabled --quiet $s 2>/dev/null && systemctl restart $s; done;;
     2) systemctl restart ssh 2>/dev/null || systemctl restart sshd;;
     3) systemctl restart stunnel4;; 4) systemctl restart ws-ssh;; 5) systemctl restart badudp;;
-    6) systemctl restart xray;; 7) systemctl restart tunnel-panel;; 8) systemctl restart fail2ban;; 9) systemctl restart 'rexui-ovpn@*' squid;; 10) systemctl restart rexui-hy2;; 11) for s in rexui-dns rexui-slip rexui-vay; do systemctl is-enabled --quiet $s 2>/dev/null && systemctl restart $s; done;; 12) systemctl restart rexui-wg;;
+    6) systemctl restart xray;; 7) systemctl restart tunnel-panel;; 8) systemctl restart fail2ban;; 9) systemctl restart 'rexui-ovpn@*' squid;; 10) systemctl restart rexui-hy2 rexui-udpc 2>/dev/null;; 11) for s in rexui-dns rexui-slip rexui-vay; do systemctl is-enabled --quiet $s 2>/dev/null && systemctl restart $s; done;; 12) systemctl restart rexui-wg;;
     *) BACK=1; return;;
   esac
   echo -e "${G}Restarted${N}"
@@ -7077,20 +7471,20 @@ T
   case $o in 1) python3 $PY h443 on;; 2) python3 $PY h443 off;; *) BACK=1;; esac
 }
 uninst(){
-  echo -e "${Y}This removes the panel, Xray, OpenVPN, Hysteria2, WireGuard, the DNS tunnel, the SSH WS/SSL tunnels and all panel users.${N}"
+  echo -e "${Y}This removes the panel, Xray, OpenVPN, Hysteria2, UDP Custom, WireGuard, the DNS tunnel, the SSH WS/SSL tunnels and all panel users.${N}"
   read -rp "Type yes to confirm: " y; [ "$y" = yes ] || { echo "Cancelled"; return; }
   f=/root/rexui-backup-before-uninstall-$(date +%F-%H%M).json
   python3 $PY backup "$f" >/dev/null 2>&1 && chmod 600 "$f" && echo "A final backup was saved to $f"
   systemctl disable --now tunnel-panel xray ws-ssh badudp stunnel4 >/dev/null 2>&1
   for u in $(systemctl list-units --all --plain --no-legend 'rexui-ovpn@*' 2>/dev/null | awk '{print $1}') rexui-ovpn@rx1194 rexui-ovpn@rx110; do systemctl disable --now "$u" >/dev/null 2>&1; done
-  systemctl disable --now rexui-hy2 rexui-wg rexui-dns rexui-slip rexui-vay >/dev/null 2>&1
+  systemctl disable --now rexui-hy2 rexui-udpc rexui-wg rexui-dns rexui-slip rexui-vay >/dev/null 2>&1
   if [ -f /etc/tunnel/h443.on ]; then systemctl disable --now haproxy >/dev/null 2>&1; [ -f /etc/haproxy/haproxy.cfg.orig ] && mv -f /etc/haproxy/haproxy.cfg.orig /etc/haproxy/haproxy.cfg; rm -f /etc/haproxy/rexui.pem; fi
   python3 $PY purge 2>/dev/null
   if [ -f /etc/squid/squid.conf.orig ]; then mv -f /etc/squid/squid.conf.orig /etc/squid/squid.conf; systemctl disable --now squid >/dev/null 2>&1; fi
-  rm -f /etc/systemd/system/rexui-ovpn@.service /etc/systemd/system/rexui-hy2.service /usr/local/bin/hysteria /etc/systemd/system/rexui-tuic.service /usr/local/bin/tuic-server /etc/systemd/system/rexui-wg.service /etc/sysctl.d/99-rexui-wg.conf /etc/systemd/system/rexui-dns.service /usr/local/bin/dnstt-server /etc/systemd/system/rexui-slip.service /etc/systemd/system/rexui-vay.service /usr/local/bin/slipstream-server /usr/local/bin/vaydns-server /usr/local/lib/rexui/dnstt-rxd1 /etc/sysctl.d/99-rexui-ovpn.conf /etc/sysctl.d/99-zz-rexui-perf.conf
+  rm -f /etc/systemd/system/rexui-ovpn@.service /etc/systemd/system/rexui-hy2.service /usr/local/bin/hysteria /etc/systemd/system/rexui-udpc.service /usr/local/bin/hysteria1 /etc/systemd/system/rexui-tuic.service /usr/local/bin/tuic-server /etc/systemd/system/rexui-wg.service /etc/sysctl.d/99-rexui-wg.conf /etc/systemd/system/rexui-dns.service /usr/local/bin/dnstt-server /etc/systemd/system/rexui-slip.service /etc/systemd/system/rexui-vay.service /usr/local/bin/slipstream-server /usr/local/bin/vaydns-server /usr/local/lib/rexui/dnstt-rxd1 /usr/local/lib/rexui/hy1-epro-v1 /etc/ssh/sshd_config.d/10-rexui-banner.conf /etc/sysctl.d/99-rexui-ovpn.conf /etc/sysctl.d/99-zz-rexui-perf.conf
   rm -f /etc/systemd/system/{tunnel-panel,xray,ws-ssh,badudp}.service /etc/stunnel/stunnel.conf /etc/cron.d/tunnel-expire
   rm -f /etc/cron.d/rexui-reboot; rm -rf /opt/tunnel-panel /usr/local/etc/xray /usr/local/bin/xray /usr/local/bin/ws-ssh.py /usr/local/bin/badvpn-udpgw /usr/local/bin/geoip.dat /usr/local/bin/geosite.dat /etc/tunnel /etc/tunnel-users /var/log/xray $LIB
-  systemctl daemon-reload
+  systemctl daemon-reload; systemctl reload ssh 2>/dev/null || systemctl reload sshd 2>/dev/null
   rm -f /usr/local/bin/menu
   echo -e "${G}Uninstalled.${N} SSH (port 22), BBR and fail2ban were kept."
   exit 0
@@ -7140,7 +7534,7 @@ ms(){ echo -e "${B}├───────────────────�
 while true; do
   clear
   echo -e "${B}╔══════════════════════════════════════════════════╗${N}"
-  printf "${B}║${N}  ${W}%-30s${N}${D}%18s${N}${B}║${N}\n" "ReXUI Panel Management Script" "v2.0.5 "
+  printf "${B}║${N}  ${W}%-30s${N}${D}%18s${N}${B}║${N}\n" "ReXUI Panel Management Script" "v2.0.6 "
   echo -e "${B}╚══════════════════════════════════════════════════╝${N}"
   echo -e "${B}┌──────────────────────────────────────────────────┐${N}"
   mi 0 "Exit Script"; ms
@@ -7187,6 +7581,11 @@ if [ -x /usr/local/bin/hysteria ]; then
   python3 /opt/tunnel-panel/panel.py hy-setup || true
   systemctl enable rexui-hy2 >/dev/null 2>&1 || true
   systemctl restart rexui-hy2 || echo "WARNING: Hysteria2 did not start, see: journalctl -u rexui-hy2"
+fi
+if [ -x /usr/local/bin/hysteria1 ]; then
+  mkdir -p /etc/tunnel/udpc; python3 /opt/tunnel-panel/panel.py uc-setup || true
+  systemctl enable rexui-udpc >/dev/null 2>&1 || true
+  systemctl restart rexui-udpc || echo "WARNING: UDP Custom did not start, see: journalctl -u rexui-udpc"
 fi
 if command -v wg >/dev/null; then
   systemctl enable rexui-wg >/dev/null 2>&1 || true

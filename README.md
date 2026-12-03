@@ -2,17 +2,28 @@
 
 # ReXUI
 
-**One panel for SSH, V2Ray, OpenVPN, UDP, WireGuard and DNS tunnels, with a one-file installer.<br>Everything on port 443 and 80.**
+**One panel for SSH, V2Ray, OpenVPN, UDP Custom, WireGuard and DNS tunnels, with a one-file installer.<br>Everything on port 443 and 80.**
 
-SSH · SSL · WebSocket · UDPGW · V2Ray inbounds (VLESS / Trojan · TCP, XHTTP, WS, HTTPUpgrade · TLS, Reality, ECH · CDN) · OpenVPN (TCP + HTTP proxy) · Hysteria2 (UDP) · WireGuard · DNS tunnels (SlowDNS, Slipstream, VayDNS) · 443 mode (HAProxy)
+SSH · SSL · WebSocket · UDPGW · V2Ray inbounds (VLESS / Trojan · TCP, XHTTP, WS, HTTPUpgrade · TLS, Reality, ECH · CDN) · OpenVPN (TCP + HTTP proxy) · UDP Custom (HTTP Custom app) · Hysteria2 (UDP) · WireGuard · DNS tunnels (SlowDNS, Slipstream, VayDNS) · 443 mode (HAProxy)
 
-![version](https://img.shields.io/badge/version-2.0.5-1677ff) ![license](https://img.shields.io/badge/license-GPL--3.0-16a34a) ![os](https://img.shields.io/badge/Ubuntu%20%7C%20Debian-x86__64%20%7C%20arm64-6b7385)
+![version](https://img.shields.io/badge/version-2.0.6-1677ff) ![license](https://img.shields.io/badge/license-GPL--3.0-16a34a) ![os](https://img.shields.io/badge/Ubuntu%20%7C%20Debian-x86__64%20%7C%20arm64-6b7385)
 
 </div>
 
 ---
 
-## What's new in 2.0.5
+## What's new in 2.0.6
+
+- **UDP Custom** for the HTTP Custom app (UDP Custom mode), built in and always on. UDP Custom Users paste `SERVER:1-65535@user:pass`. Usage, expiry, device limit and online count work like every other user type. Runs on the open-source Hysteria v1, built on your server with a small ReXUI patch for the HTTP Custom login (amd64 and arm64, the first install takes 2–5 minutes longer)
+- **SSH Banner:** a glowing button on the SSH Users page. Every SSH user sees a **🚀 ReXUI Panel 🚀** banner when they connect, plus your own message (colours and bold, live preview, on / off)
+- **Extra HTTP ports in 443 mode:** 2052, 2082, 2086 and 2095 (the Cloudflare HTTP ports) work like port 80
+- **SSL when port 80 is closed:** the certificate is made through port 443 instead, and renews the same way. New `menu` option: **Cloudflare DNS certificate** (needs no open port, asks for a token once)
+- Fixes: a 1-day user now gets exactly 24 hours (was up to 2 days), install on **Ubuntu 26** (BadVPN), Cloudflare DNS certificates now renew on their own
+- **1-click all protocols** now adds one inbound of every kind you do not have yet: VLESS and Trojan with TCP, XHTTP, WS and HTTPUpgrade, with TLS, Reality and without TLS
+- New VPS: the installer runs `apt update` + `apt upgrade` first
+- "Users" everywhere, and UDP users are now **UDP Custom Users**
+
+## What was new in 2.0.5
 
 - **⚡ Speed test page** (link above "How to set up your server"): full Speedtest by Ookla results for your server (download, upload, ping, jitter, latency while downloading / uploading, packet loss, ISP, public IP, test server, data used, result link and picture), choice of test server, live progress, history of the last 10 tests, plus a test from your own phone / PC to the server
 - "Failed to fetch" when you add or edit an inbound while connected through the same server: fixed
@@ -31,13 +42,14 @@ SSH · SSL · WebSocket · UDPGW · V2Ray inbounds (VLESS / Trojan · TCP, XHTTP
 
 **1. Get a VPS:** Ubuntu 22.04+ or Debian 12 / 13, x86_64 or arm64, KVM (WireGuard needs it), log in as `root`.
 
-**2. Install ReXUI** (one command, about 3–5 minutes):
+**2. Install ReXUI** (one command, about 5–10 minutes on a new VPS):
 ```bash
 bash <(curl -fsSL https://raw.githubusercontent.com/chaliraza777/ReXUI/main/install.sh)
 ```
+No `curl` on the VPS? Run `apt update -y && apt install -y curl` first. On a new VPS the installer runs `apt update` and `apt upgrade` by itself.
 At the end it prints the **panel link, login and the ports to open**. Save them.
 
-**3. Open the ports** in your VPS provider's firewall: TCP `443 80 8880 2083 1194 110 3128` + the panel port, UDP `443 20000-30000 51820 53`, plus every inbound port you make later.
+**3. Open the ports** in your VPS provider's firewall: TCP `443 80 8880 2083 1194 110 3128 2052 2082 2086 2095` + the panel port, **UDP all ports** (`1-65535`: Hysteria2, WireGuard, DNS tunnels and UDP Custom), plus every inbound port you make later.
 
 **4. Buy a domain** (Hostinger or any shop) and **give it to Cloudflare** (free): add the site in Cloudflare, then in Hostinger → Domain → **Nameservers** paste Cloudflare's two nameservers. Wait until Cloudflare says **Active**.
 
@@ -74,9 +86,9 @@ At the end it prints the **panel link, login and the ports to open**. Save them.
 
 **Users, one tab per protocol**
 - **V2Ray users:** every attached inbound in one subscription link
-- **SSH users:** SSH, SSL, WebSocket, UDPGW, with ready payloads
+- **SSH users:** SSH, SSL, WebSocket, UDPGW, with ready payloads, and an **SSH Banner** (🚀 ReXUI Panel + your own message) shown when they connect
 - **OpenVPN users:** own certificate per user, .ovpn download with port, HTTP proxy and Host (bug host)
-- **UDP users:** Hysteria2 with port hopping, own password, speed limit per user
+- **UDP Custom Users:** **UDP Custom** for the HTTP Custom app (`SERVER:1-65535@user:pass`) and Hysteria2 with port hopping, own password, speed limit per user
 - **WireGuard users:** own keys and address, QR code and .conf file, one device per config
 - **DNS users:** V2Ray inside a DNS tunnel (dnstt), for networks where only DNS is open. *Needs your own domain.*
 - **SSH over DNS:** every SSH user can also connect through **Slipstream**, **VayDNS** (SlipNet app, one tap import) or **SlowDNS** (HTTP Custom / HTTP Injector / SlipNet)
@@ -157,6 +169,8 @@ At the end it prints the **panel link, login and the ports to open**. Save them.
 | OpenVPN TCP | **443** | 1194, 110 |
 | HTTP proxy for OpenVPN (Squid) | | 3128 |
 | Hysteria2 (UDP) | | 443/udp + 20000-30000/udp (port hopping) |
+| UDP Custom (HTTP Custom app) | | every other UDP port (1-65535) → 36712/udp |
+| Extra HTTP ports (like 80) | **2052, 2082, 2086, 2095** | |
 | WireGuard (UDP) | | 51820/udp |
 | DNS tunnels (SlowDNS, Slipstream, VayDNS) | | 53/udp |
 | UDPGW | | 7300 (local) |
@@ -178,7 +192,7 @@ In 443 mode every inbound on port 443 / 80 gets its path from the panel: VLESS W
 | V2Ray | [v2rayNG](https://github.com/2dust/v2rayNG/releases/latest), [NekoBox](https://github.com/MatsuriDayo/NekoBoxForAndroid/releases/latest), [Hiddify](https://github.com/hiddify/hiddify-app/releases/latest), NPV Tunnel |
 | SSH | HTTP Custom, HTTP Injector, NPV Tunnel and other SSH / SSL / WebSocket apps |
 | OpenVPN | [OpenVPN Connect](https://openvpn.net/client/), HTTP Custom |
-| UDP (Hysteria2) | v2rayNG, NekoBox, Hiddify, NPV Tunnel |
+| UDP Custom Users | HTTP Custom (**UDP Custom** mode: `SERVER:1-65535@user:pass`), and Hysteria2 in v2rayNG, NekoBox, Hiddify, NPV Tunnel |
 | WireGuard | [WireGuard](https://www.wireguard.com/install/) (Android, iPhone, PC), Hiddify, NekoBox |
 | DNS + V2Ray | HTTP Custom (SlowDNS, Type Auto), NPV Tunnel (DNSTT) |
 | SSH over DNS | [SlipNet](https://github.com/anonvector/SlipNet/releases) (Slipstream, VayDNS, SlowDNS), HTTP Custom and HTTP Injector (SlowDNS) |
@@ -242,7 +256,8 @@ A boxed menu like 3X-UI, with the state of the panel and Xray at the bottom:
 
 ## Tips
 
-- Point a domain to your VPS (A record, grey cloud on Cloudflare) and get a Let's Encrypt certificate from `menu`.
+- Point a domain to your VPS (A record, grey cloud on Cloudflare) and get a Let's Encrypt certificate from `menu` → 7. If your provider blocks port 80, option 2 uses port 443 by itself; if both are blocked, use option 5 (Cloudflare DNS, token once).
+- UDP Custom takes every UDP port the other services do not use, so open **all UDP ports** (1-65535) in your provider firewall for it.
 - Device limit 2 works best for most people (phone + one more, or Wi-Fi to mobile data).
 - For lots of users pick a VPS with 2 or more CPU cores: OpenVPN uses every core.
 - WireGuard needs a KVM VPS (most OpenVZ / LXC servers have no WireGuard in the kernel).

@@ -1,5 +1,5 @@
 #!/bin/bash
-# ReXUI v2.0.8 installer
+# ReXUI v2.0.9 installer
 # Self-hosted SSH + Xray panel: SSH, SSL, SSH WebSocket (+TLS), UDPGW, Xray (VLESS XHTTP TLS / TCP TLS / Reality / XHTTP, Trojan), OpenVPN (TCP + HTTP proxy), Hysteria2 (UDP), WireGuard, DNS tunnel (dnstt) + V2Ray,
 # web panel with users, subscriptions, data and device limits, Telegram alerts, backups, 2FA, and a terminal menu.
 # Run as root on Ubuntu or Debian:  bash install.sh   (running it again updates ReXUI and keeps users and settings)
@@ -700,6 +700,12 @@ def ssave_raw(d,check=True,keys=False):
         if isinstance(d.get('rhour'),int) and 0<=d['rhour']<=23: s['rhour']=d['rhour']
         try: subpage_save(d); s.update({k:sload()[k] for k in ('announce','cname','flag')})
         except Err: pass
+        for k in ('bn_on','rxchk','xauto','autoclean'):
+            if isinstance(d.get(k),bool): s[k]=d[k]
+        if isinstance(d.get('bn_msg'),str) and len(d['bn_msg'])<=2000: s['bn_msg']=''.join(c for c in d['bn_msg'] if c in '\n\t' or ord(c)>=32)
+        if isinstance(d.get('bn_name'),str):
+            n=' '.join(''.join(c for c in d['bn_name'] if ord(c)>=32).split())
+            if len(n)<=20: s['bn_name']=n
     s['path'],s['rsni']=p,r; wjson(SETF,s,0o600)
 def reality_keys(new=False):
     s=sload()
@@ -4225,6 +4231,8 @@ def restore(o):
     if isinstance(o.get('settings'),dict):
         try: ssave_raw(o['settings'],check=False,keys=True)
         except Err as e: log('restore: settings skipped:',e)
+        try: bn_apply()
+        except Exception as e: log('restore: ssh banner:',repr(e))
     with UL:
         us={u['name']:u for u in uload()}
         for b in good:
@@ -5215,7 +5223,7 @@ def rdefault(d):
     s=sload(); s['rsni']=h; wjson(SETF,s,0o600); xray_apply(); return {'ok':1}
 
 # ---------- ReXUI new version check (GitHub, every 6 hours) ----------
-RXVER='2.0.8'; RXURL=os.environ.get('REXUI_UPURL','https://raw.githubusercontent.com/chaliraza777/ReXUI/main/install.sh'); RXUPF=T+'/rxup.json'; RXUP={'latest':'','t':0}
+RXVER='2.0.9'; RXURL=os.environ.get('REXUI_UPURL','https://raw.githubusercontent.com/chaliraza777/ReXUI/main/install.sh'); RXUPF=T+'/rxup.json'; RXUP={'latest':'','t':0}
 def vtup(v): return tuple(int(x) for x in re.findall(r'\d+',v)[:3])
 def rx_check(manual=False):
     import urllib.request
@@ -6085,15 +6093,15 @@ a.btn{text-decoration:none;color:var(--t)}a.btn.pri{color:#fff}
 <label for="lp">Password</label><div class="fi"><span data-i="lock"></span><input id="lp" type="password" autocomplete="current-password"><button type="button" class="ib" id="lpe" aria-label="Show password"></button></div>
 <div id="lcw" hidden><label for="lc">6-digit code from your authenticator app</label><div class="fi"><span data-i="shield"></span><input id="lc" inputmode="numeric" autocomplete="one-time-code" maxlength="6"></div></div>
 <div id="capw" hidden><label for="lcap">Type the letters from the picture</label><div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><img id="capi" alt="Security check picture" width="200" height="64" style="border-radius:8px;max-width:100%"><button type="button" class="ib" id="capr" aria-label="Show a new picture"></button></div><div class="fi"><span data-i="shield"></span><input id="lcap" autocapitalize="characters" autocomplete="off" spellcheck="false" maxlength="8"></div></div>
-<div class="err" id="le" role="alert"></div><button class="btn pri lbtn">Log in</button><p class="lft">Protected panel · ReXUI v2.0.8</p></form></div>
-<div id="app" hidden><aside><div class="brand"><b class="logo blogo" aria-label="ReXUI"><span>Re</span><i>X</i><span>UI</span></b><button class="ib sxb" aria-label="Search" title="Search (/)" style="margin-left:auto"></button><button class="ib lgb" aria-label="Language" title="Language"></button><button class="ib thb" id="th" aria-label="Switch theme"></button></div><nav id="nav"></nav><button type="button" class="gdl upl" id="sbup" data-rxk></button><a class="gdl spl" href="#" data-sp="1">⚡ Speed test</a><a class="gdl" href="#" data-gd="1">How to set up your server</a><a class="pwr" href="https://github.com/chaliraza777/ReXUI" target="_blank" rel="noopener">Powered by <b>ReXUI</b> v2.0.8</a></aside>
-<main><div id="mt"><b class="logo blogo" aria-label="ReXUI"><span>Re</span><i>X</i><span>UI</span></b><button class="ib sxb" aria-label="Search"></button><button class="ib lgb" aria-label="Language" title="Language"></button><button class="ib thb" aria-label="Switch theme"></button><button class="ib" id="lo2" aria-label="Log out"></button></div><div id="cbn"></div><div class="hdr"><span class="chip" id="xs"></span><span class="ver">ReXUI v2.0.8</span><small class="m" id="upd" style="margin-left:auto"></small></div><div id="pg"></div><a class="gdl gdm spl" href="#" data-sp="1">⚡ Speed test</a><a class="gdl gdm" href="#" data-gd="1">How to set up your server</a><a class="pwm" href="https://github.com/chaliraza777/ReXUI" target="_blank" rel="noopener">Powered by ReXUI v2.0.8</a></main><nav id="bn" aria-label="Main"></nav></div>
+<div class="err" id="le" role="alert"></div><button class="btn pri lbtn">Log in</button><p class="lft">Protected panel · ReXUI v2.0.9</p></form></div>
+<div id="app" hidden><aside><div class="brand"><b class="logo blogo" aria-label="ReXUI"><span>Re</span><i>X</i><span>UI</span></b><button class="ib sxb" aria-label="Search" title="Search (/)" style="margin-left:auto"></button><button class="ib lgb" aria-label="Language" title="Language"></button><button class="ib thb" id="th" aria-label="Switch theme"></button></div><nav id="nav"></nav><button type="button" class="gdl upl" id="sbup" data-rxk></button><a class="gdl spl" href="#" data-sp="1">⚡ Speed test</a><a class="gdl" href="#" data-gd="1">How to set up your server</a><a class="pwr" href="https://github.com/chaliraza777/ReXUI" target="_blank" rel="noopener">Powered by <b>ReXUI</b> v2.0.9</a></aside>
+<main><div id="mt"><b class="logo blogo" aria-label="ReXUI"><span>Re</span><i>X</i><span>UI</span></b><button class="ib sxb" aria-label="Search"></button><button class="ib lgb" aria-label="Language" title="Language"></button><button class="ib thb" aria-label="Switch theme"></button><button class="ib" id="lo2" aria-label="Log out"></button></div><div id="cbn"></div><div class="hdr"><span class="chip" id="xs"></span><span class="ver">ReXUI v2.0.9</span><small class="m" id="upd" style="margin-left:auto"></small></div><div id="pg"></div><a class="gdl gdm spl" href="#" data-sp="1">⚡ Speed test</a><a class="gdl gdm" href="#" data-gd="1">How to set up your server</a><a class="pwm" href="https://github.com/chaliraza777/ReXUI" target="_blank" rel="noopener">Powered by ReXUI v2.0.9</a></main><nav id="bn" aria-label="Main"></nav></div>
 <div id="dt" hidden><div class="dts"><div class="dnth"><b>User details</b><button class="btn sm" id="dx" aria-label="Close">Close</button></div><div id="dtb"></div></div></div>
 <div id="md" hidden><form class="card" id="mf"></form></div>
 <div id="sxo" hidden><div class="sxp" role="dialog" aria-label="Search"><div class="fi"><span data-i="search"></span><input id="sxi" placeholder="Search users, settings, tools..." autocomplete="off" spellcheck="false" aria-label="Search"><button type="button" class="btn sm" id="sxx">Esc</button></div><div id="sxr" role="listbox"></div></div></div>
 <div id="shm" hidden><div class="card shc" role="dialog" aria-label="Share account"><div class="ct"><b>Share account</b><button class="btn sm" id="shx">Close</button></div><img id="shi" alt="Account card with QR code"><div class="mr"><button type="button" class="btn" id="shc">Copy text</button><button type="button" class="btn" id="shd">Download</button><button type="button" class="btn pri" id="shs">Share</button></div></div></div>
 <div id="qrm" hidden><div class="card qrc"><div class="ct"><b id="qrt"></b><button class="btn sm" id="qrx">Close</button></div><div id="qrs"></div><p class="note" id="qrn" style="margin-top:10px;text-align:center">Scan with v2rayNG, NekoBox or Hiddify</p></div></div>
-<script src="/i18n.js?v=2.0.8"></script>
+<script src="/i18n.js?v=2.0.9"></script>
 <script src="/qr.js"></script>
 <script>
 const ls=(k,v)=>{try{if(v===undefined)return localStorage.getItem(k);localStorage.setItem(k,v)}catch(e){return null}};
@@ -6144,7 +6152,7 @@ const NAV=[['ov','Overview','gauge'],['ib','Inbounds','inb'],['us:v2ray','V2Ray 
 $('#nav').innerHTML=NAV.map(n=>`<button class="nb" data-p="${n[0]}" title="${n[1]}">${I(n[2],19)}<span>${n[1]}</span></button>`).join('');
 $('#bn').innerHTML=BNAV.map(n=>`<button class="bnb" data-p="${n[0]}" aria-label="${n[1]}"><i>${I(n[2],21)}</i>${n[1]}</button>`).join('');
 async function logout(){try{await api('api/logout')}catch(x){}show(false)}
-$('#lo2').onclick=()=>{if(confirm('Log out of the panel?'))logout()};document.querySelectorAll('.gdl').forEach(a=>a.onclick=e=>{e.preventDefault();go(a.dataset.sp?'sp':'gd')});
+$('#lo2').onclick=()=>{if(confirm('Log out of the panel?'))logout()};document.querySelectorAll('.gdl:not(.upl)').forEach(a=>a.onclick=e=>{e.preventDefault();go(a.dataset.sp?'sp':'gd')});
 $('#nav').onclick=$('#bn').onclick=e=>{const b=e.target.closest('[data-p]');if(!b)return;if(b.dataset.p=='lo')return logout();go(b.dataset.p)};
 function navhl(){const key=pg=='us'?'us:'+UV.kind:pg;document.querySelectorAll('.nb').forEach(b=>b.classList.toggle('on',b.dataset.p==key));document.querySelectorAll('.bnb').forEach(b=>b.classList.toggle('on',b.dataset.p==pg))}
 function go(p){const p0=p;if(p.startsWith('us:')){if(UV.kind!=p.slice(3))UV.sel=null;UV.kind=p.slice(3);ls('rx-kind',UV.kind);p='us'}pg=p;HOV=null;accent(BR.accent);if(p!='us'){UV.sel=null;selbar()}navhl();$('#pg').innerHTML='';render(true);window.scrollTo(0,0);hpush({p:p0})}
@@ -7245,7 +7253,7 @@ details summary{cursor:pointer;font-weight:600;padding:4px 0}details[open] summa
 </style><style id="acs"></style></head><body>
 <div class="w" id="app"></div><p style="text-align:center;margin:0 0 8px"><button type="button" class="btn" id="lgu" data-nt style="font-size:13px">🌐 <span id="lgn"></span></button></p><p style="text-align:center;font-size:12px;color:var(--m);margin:0 0 30px">Powered by <a href="https://github.com/chaliraza777/ReXUI" target="_blank" rel="noopener" style="color:var(--m)">ReXUI</a></p>
 <div id="qrm" hidden><div class="card"><div class="cbh"><b id="qrt"></b><button class="btn" id="qrx">Close</button></div><div class="qr" id="qrs"></div></div></div>
-<script src="/i18n.js?v=2.0.8"></script>
+<script src="/i18n.js?v=2.0.9"></script>
 <script src="/qr.js"></script>
 <script>
 const U=__DATA__;
@@ -7742,7 +7750,7 @@ hr(){ echo -e "${D}  ───────────────────�
 info(){
   . $CF; local U H
   U=$(url)
-  echo -e "${W}  ReXUI v2.0.8 · Current Settings${N}"; hr
+  echo -e "${W}  ReXUI v2.0.9 · Current Settings${N}"; hr
   kv "Panel user" "$(python3 $PY user) ${D}(hash only, option 4 sets a new one)${N}"
   kv "Panel port" "$PANEL_PORT"
   kv "Web path" "/$WEB_PATH/"
@@ -8056,7 +8064,7 @@ ms(){ echo -e "${B}├───────────────────�
 while true; do
   clear
   echo -e "${B}╔══════════════════════════════════════════════════╗${N}"
-  printf "${B}║${N}  ${W}%-30s${N}${D}%18s${N}${B}║${N}\n" "ReXUI Panel Management Script" "v2.0.8 "
+  printf "${B}║${N}  ${W}%-30s${N}${D}%18s${N}${B}║${N}\n" "ReXUI Panel Management Script" "v2.0.9 "
   echo -e "${B}╚══════════════════════════════════════════════════╝${N}"
   echo -e "${B}┌──────────────────────────────────────────────────┐${N}"
   mi 0 "Exit Script"; ms

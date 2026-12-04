@@ -6601,6 +6601,8 @@ rxView({});try{rxView(await api('api/rx-update'))}catch(x){return rxView(null,x.
 let miss=0,last={};const tick=async()=>{let st;try{const r=await fetch('api/rx-upd-status',{method:'POST',headers:{'X-Req':'1','Content-Type':'application/json'},body:'{}',cache:'no-store'});
 if(r.status==401){location.reload();return}st=await r.json();miss=0;last=st}catch(_){miss++;if(!$('#md').hidden)rxView(Object.assign({},last,{step:['…','…','Panel restarting, waiting for it ('+miss+')']}));RXT=setTimeout(tick,3000);return}
 if(!$('#md').hidden)rxView(st);if(st.done){if(st.ok)setTimeout(()=>location.reload(),2500);return}RXT=setTimeout(tick,2500)};RXT=setTimeout(tick,2000)}
+document.addEventListener('click',e=>{if(e.target.closest('#pg'))return;   // the update banner and the sidebar button sit outside #pg
+if(e.target.closest('[data-rxu]')){e.preventDefault();return rxUpd(true)}if(e.target.closest('[data-rxk]')){e.preventDefault();return rxChk()}});
 let IBSEL=new Set();
 function ibpick(x){const L=D.ibs||[],v=x[4];IBSEL=new Set(v==null?[]:v.filter(i=>L.some(y=>y.id==i)));
 if(!L.length)return `<label>${x[1]}</label><p class="note" style="margin:0">No inbounds yet. Make one in Inbounds first, then attach it here.</p>`;

@@ -17,7 +17,7 @@ SSH · SSL · WebSocket · UDPGW · V2Ray inbounds (VLESS / Trojan · TCP, XHTTP
 - **Uptime on the front page:** the last 7 days in 15-minute boxes, % per day, and the last problems (what stopped, how long, restarted by the panel or not)
 - **Change ports from the panel:** Settings → Network ports, tap ✏️ next to a port. The panel checks the port, opens it in ufw and restarts the service
 - **Update button in the sidebar:** Check for update, or a green **New update** when a new version is out
-- **Update check on / off** in Settings → Tools → ReXUI
+- **Update check on / off** in Settings → General → ReXUI update
 - **Rainbow name in the SSH banner:** your own name (up to 20 letters) in rainbow colours at the top, the open source line and GitHub link always stay
 
 ## What was new in 2.0.7

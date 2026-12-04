@@ -6,13 +6,21 @@
 
 SSH · SSL · WebSocket · UDPGW · V2Ray inbounds (VLESS / Trojan · TCP, XHTTP, WS, HTTPUpgrade · TLS, Reality, ECH · CDN) · OpenVPN (TCP + HTTP proxy) · UDP Custom (HTTP Custom app) · Hysteria2 (UDP) · WireGuard · DNS tunnels (SlowDNS, Slipstream, VayDNS) · 443 mode (HAProxy)
 
-![version](https://img.shields.io/badge/version-2.0.6-1677ff) ![license](https://img.shields.io/badge/license-GPL--3.0-16a34a) ![os](https://img.shields.io/badge/Ubuntu%20%7C%20Debian-x86__64%20%7C%20arm64-6b7385)
+![version](https://img.shields.io/badge/version-2.0.7-1677ff) ![license](https://img.shields.io/badge/license-GPL--3.0-16a34a) ![os](https://img.shields.io/badge/Ubuntu%20%7C%20Debian-x86__64%20%7C%20arm64-6b7385)
 
 </div>
 
 ---
 
-## What's new in 2.0.6
+## What's new in 2.0.7
+
+- **Speed limit per user:** a new **Speed limit** box when you add or edit a user (Full by default, quick buttons Full / 5 / 10 / 20 / 50 Mbps). Works for SSH (every way: SSH, WebSocket, SSL, DNS tunnels), OpenVPN, WireGuard and UDP Custom (download). The user list shows ⚡ 10 Mbps under the name
+- **Update from the panel:** the "new version" banner now has **Update now**: the panel updates itself, shows each step, restarts and asks you to log in again. No terminal needed. A backup is saved first
+- The panel now looks for a new ReXUI version **every hour** (was every 6 hours), and Settings → Tools has **Check for update**
+- Form headings are darker and bolder, easier to read
+- **5 languages:** English, فارسی, Русский, 中文, العربية. Tap 🌐 to switch. Persian and Arabic are right-to-left. Users' pages are translated too, each person picks their own language
+
+## What was new in 2.0.6
 
 - **UDP Custom** for the HTTP Custom app (UDP Custom mode), built in and always on. UDP Custom Users paste `SERVER:1-65535@user:pass`. Usage, expiry, device limit and online count work like every other user type. Runs on the open-source Hysteria v1, built on your server with a small ReXUI patch for the HTTP Custom login (amd64 and arm64, the first install takes 2–5 minutes longer)
 - **SSH Banner:** a glowing button on the SSH Users page. Every SSH user sees a **🚀 ReXUI Panel 🚀** banner when they connect, plus your own message (colours and bold, live preview, on / off)
@@ -78,15 +86,17 @@ At the end it prints the **panel link, login and the ports to open**. Save them.
 
 **Common mistakes:** `ns` set to orange (DNS tunnels stop) · `t3 → ns` instead of `ns3` (wrong server) · ports or UDP 53 closed in the provider firewall · Anti-DDoS rules that expect SSH on web ports (see below).
 
-**Update later:** `menu` → 1 (Update) → 1, or run the install command again. Users, inbounds, settings and links stay the same.
+**Update later:** tap **Update now** on the banner in the panel, or `menu` → 1 (Update) → 1, or run the install command again. Users, inbounds, settings and links stay the same.
 
 ---
 
 ## Features
 
+**Languages:** English · فارسی · Русский · 中文 · العربية (🌐 button, right-to-left for Persian and Arabic)
+
 **Users, one tab per protocol**
 - **V2Ray users:** every attached inbound in one subscription link
-- **SSH users:** SSH, SSL, WebSocket, UDPGW, with ready payloads, and an **SSH Banner** (🚀 ReXUI Panel + your own message) shown when they connect
+- **SSH users:** SSH, SSL, WebSocket, UDPGW, with ready payloads, a **speed limit per user**, and an **SSH Banner** (🚀 ReXUI Panel + your own message) shown when they connect
 - **OpenVPN users:** own certificate per user, .ovpn download with port, HTTP proxy and Host (bug host)
 - **UDP Custom Users:** **UDP Custom** for the HTTP Custom app (`SERVER:1-65535@user:pass`) and Hysteria2 with port hopping, own password, speed limit per user
 - **WireGuard users:** own keys and address, QR code and .conf file, one device per config

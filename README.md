@@ -6,13 +6,21 @@
 
 SSH · SSL · WebSocket · UDPGW · V2Ray inbounds (VLESS / Trojan · TCP, XHTTP, WS, HTTPUpgrade · TLS, Reality, ECH · CDN) · OpenVPN (TCP + HTTP proxy) · UDP Custom (HTTP Custom app) · Hysteria2 (UDP) · WireGuard · DNS tunnels (SlowDNS, Slipstream, VayDNS) · 443 mode (HAProxy)
 
-![version](https://img.shields.io/badge/version-2.0.7-1677ff) ![license](https://img.shields.io/badge/license-GPL--3.0-16a34a) ![os](https://img.shields.io/badge/Ubuntu%20%7C%20Debian-x86__64%20%7C%20arm64-6b7385)
+![version](https://img.shields.io/badge/version-2.0.8-1677ff) ![license](https://img.shields.io/badge/license-GPL--3.0-16a34a) ![os](https://img.shields.io/badge/Ubuntu%20%7C%20Debian-x86__64%20%7C%20arm64-6b7385)
 
 </div>
 
 ---
 
-## What's new in 2.0.7
+## What's new in 2.0.8
+
+- **Uptime on the front page:** the last 7 days in 15-minute boxes, % per day, and the last problems (what stopped, how long, restarted by the panel or not)
+- **Change ports from the panel:** Settings → Network ports, tap ✏️ next to a port. The panel checks the port, opens it in ufw and restarts the service
+- **Update button in the sidebar:** Check for update, or a green **New update** when a new version is out
+- **Update check on / off** in Settings → Tools → ReXUI
+- **Rainbow name in the SSH banner:** your own name (up to 20 letters) in rainbow colours at the top, the open source line and GitHub link always stay
+
+## What was new in 2.0.7
 
 - **Speed limit per user:** a new **Speed limit** box when you add or edit a user (Full by default, quick buttons Full / 5 / 10 / 20 / 50 Mbps). Works for SSH (every way: SSH, WebSocket, SSL, DNS tunnels), OpenVPN, WireGuard and UDP Custom (download). The user list shows ⚡ 10 Mbps under the name
 - **Update from the panel:** the "new version" banner now has **Update now**: the panel updates itself, shows each step, restarts and asks you to log in again. No terminal needed. A backup is saved first

@@ -1,19 +1,39 @@
 <div align="center">
 
-# ReXUI
+<h1><b>ReXUI</b></h1>
+
+**🌐 English · فارسی · Русский · 中文 · العربية**
 
 **One panel for SSH, V2Ray, OpenVPN, UDP Custom, WireGuard and DNS tunnels, with a one-file installer.<br>Everything on port 443 and 80.**
 
-SSH · SSL · WebSocket · UDPGW · V2Ray inbounds (VLESS / Trojan · TCP, XHTTP, WS, HTTPUpgrade · TLS, Reality, ECH · CDN) · OpenVPN (TCP + HTTP proxy) · UDP Custom (HTTP Custom app) · Hysteria2 (UDP) · WireGuard · DNS tunnels (SlowDNS, Slipstream, VayDNS) · 443 mode (HAProxy)
-
-![version](https://img.shields.io/badge/version-2.0.9-1677ff) ![license](https://img.shields.io/badge/license-GPL--3.0-16a34a) ![os](https://img.shields.io/badge/Ubuntu%20%7C%20Debian-x86__64%20%7C%20arm64-6b7385)
+![version](https://img.shields.io/badge/version-2.1.0-1677ff) ![license](https://img.shields.io/badge/license-GPL--3.0-16a34a) ![os](https://img.shields.io/badge/Ubuntu%20%7C%20Debian-x86__64%20%7C%20arm64-6b7385)
 
 </div>
 
+### Protocols
+
+| Type | What you get |
+|---|---|
+| **SSH** | SSH · SSL · WebSocket · UDPGW, payloads, SSH banner |
+| **V2Ray (Xray)** | VLESS / VMess / Trojan · TCP, XHTTP, WS, HTTPUpgrade, gRPC · TLS, Reality, ECH |
+| **CDN / Cloud front** | Cloudflare CDN · Google Cloud Run · Docker host (Render, Koyeb, Railway…) |
+| **OpenVPN** | TCP + HTTP proxy, .ovpn per user |
+| **UDP Custom** | HTTP Custom app · Hysteria2 (UDP, port hopping) |
+| **WireGuard** | Own keys per user, QR and .conf |
+| **DNS tunnels** | SlowDNS · Slipstream · VayDNS |
+| **443 mode** | Everything on port 443 and 80 (HAProxy) |
+
 ---
 
-## What's new in 2.0.9
+## What's new in 2.1.0
 
+- **Cloud front: Google Cloud Run or any Docker host** (Render, Koyeb, Railway…). Public `caddy:2` image, ready start command and Dockerfile
+- **"What you need" note** on the Cloud front card, and a full step-by-step guide below (*Cloud front setup*)
+
+## What was new in 2.0.9
+
+- **Cloud VMs:** DigitalOcean, Akamai, AWS, Google, Azure… detected, with the exact cloud firewall ports to open, real public IP, swap on 1 GB servers, clear message on Docker / Cloud Run, `menu` → Server Info
+- **Google Cloud Run front:** users connect to xxx.run.app, Google passes the traffic to your server
 - Sidebar **Check for update** only checks (it also opened the setup guide)
 - Backup / Restore keeps the SSH banner, the rainbow name and the update switch
 - The ReXUI update card is in **Settings → General → ReXUI update**
@@ -256,6 +276,50 @@ Needs your own domain on Cloudflare:
 
 Cloudflare → SSL/TLS → mode **Full**. Then type `cdn.yourdomain.com` in **Settings → CDN**.  
 Keep the panel record and the DNS tunnel records **grey**.
+
+---
+
+## Cloud front setup (Google Cloud Run / Docker host)
+
+> **Note:** the front is **not** a server. It only passes traffic to your ReXUI server.
+> So first you always need **one VPS with ReXUI** (Ubuntu 22 / 24, 1 GB RAM is OK). ReXUI does **not** install inside Docker.
+
+**What you need**
+- One VPS: DigitalOcean, Akamai / Linode, Vultr, Hetzner, AWS, Google Cloud… any provider
+- For the front, one of these:
+  - **Google Cloud Run:** a Google account with billing on
+  - **Docker host:** an account on Render, Koyeb, Railway or similar (a free plan is fine for a test)
+
+**1. Install ReXUI on the VPS**  
+Run the install command (see *Server setup*). At the end it shows the panel link and login. If your provider has a cloud firewall, open the ports it shows (also in `menu` → 16 Server Info).
+
+**2. Turn on 443 mode**  
+Panel → Settings → Network ports → **443 mode** on. The front needs it.
+
+**3A. Front with Google Cloud Run**
+1. Panel → Settings → CDN → **Cloud front** → Where: **Google Cloud Run**
+2. Pick a region → **Copy command**
+3. console.cloud.google.com → a project with billing → **Cloud Shell** (>_) → paste → Enter (answer `y` if it asks)
+4. After 1-2 minutes it shows `Service URL: https://….run.app` → paste it in the panel → **Test** → **Save**
+
+**3B. Front with a Docker host (Render / Koyeb / Railway…)**
+1. Panel → Settings → CDN → **Cloud front** → Where: **Docker host**
+2. On the host: New app → **Deploy an existing image**
+   - Image: `caddy:2`
+   - Port: `8080`
+   - Start command: copy it from the panel (**Copy command**)
+3. Host only takes a GitHub repo? Make a repo with one file named `Dockerfile`, paste the text from **Copy Dockerfile**, deploy it
+4. The host gives an address like `https://xxx.onrender.com` → paste it in the panel → **Test** → **Save**
+
+**4. Turn it on for users**  
+Panel → Inbounds → open a **WS** or **XHTTP** inbound → Stream → **Through cloud front** on → Save.  
+Users refresh their subscription and get one more config: **· Cloud Run** or **· Relay**.
+
+**Good to know**
+- Only V2Ray WS / XHTTP go through the front (not SSH, UDP or DNS tunnels)
+- Google charges for traffic after a small free part. Set a budget alert
+- Free Docker plans sleep when unused (the first connection can take about a minute), have monthly traffic limits, and some cut long connections
+- Something fails? Send a screenshot of the **Test** result. Never share your logins
 
 ---
 

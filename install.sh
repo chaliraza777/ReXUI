@@ -1,5 +1,5 @@
 #!/bin/bash
-# ReXUI v2.1.2 installer
+# ReXUI v2.1.3 installer
 # Self-hosted SSH + Xray panel: SSH, SSL, SSH WebSocket (+TLS), UDPGW, Xray (VLESS XHTTP TLS / TCP TLS / Reality / XHTTP, Trojan), OpenVPN (TCP + HTTP proxy), Hysteria2 (UDP), WireGuard, DNS tunnel (dnstt) + V2Ray,
 # web panel with users, subscriptions, data and device limits, Telegram alerts, backups, 2FA, and a terminal menu.
 # Run as root on Ubuntu or Debian:  bash install.sh   (running it again updates ReXUI and keeps users and settings)
@@ -574,6 +574,10 @@ def P(k,d):
 def run(*a,inp=None,t=40):
     try: return sp.run(list(a),input=inp,capture_output=True,text=True,timeout=t)
     except Exception as x: return sp.CompletedProcess(a,1,'',str(x))
+    finally:
+        if len(a)>1 and a[0]=='systemctl' and a[1] in ('start','stop','restart','reload','enable','disable','kill'):
+            try: _UNC[1]=None; XUPC[0]=0              # service state is kept a few seconds: read it again
+            except NameError: pass
 def log(*a): print(*a,flush=True)
 class Err(Exception): pass
 def today(): return datetime.date.today().isoformat()
@@ -914,10 +918,18 @@ UL=threading.RLock(); NAME=re.compile(r'[A-Za-z0-9_][A-Za-z0-9_.-]{0,31}')
 def uload():
     try: return json.loads(rd(UDB)) or []
     except Exception: return []
+_URO=[None,None]
+def uload_ro():
+    """Users for code that only reads them: parsed once and kept until users.json changes (it is read many times
+    a minute, and is big on servers with many users). Do not change the returned list or its users."""
+    try: st=os.stat(UDB); k=(st.st_mtime_ns,st.st_size,st.st_ino)
+    except OSError: return []
+    if _URO[0]!=k: _URO[1]=uload(); _URO[0]=k
+    return _URO[1]
 def usave(us):
     tmp=UDB+'.tmp'
     with open(tmp,'w') as f: json.dump(us,f,separators=(',',':'))
-    os.chmod(tmp,0o600); os.replace(tmp,UDB)
+    os.chmod(tmp,0o600); os.replace(tmp,UDB); _URO[0]=None
 KINDS=('v2ray','ssh','both','ovpn','hy2','dns','wg')
 def kind(u): return u.get('kind') or 'both'
 def hasx(u): return kind(u) in ('v2ray','both')
@@ -989,7 +1001,7 @@ def pwok(p):
 _SFC=[0,None]
 def sessions_full():
     """SSH sessions per user. Kept for 1.5 s: one page refresh asks for it several times, and 'ps' is slow on busy servers."""
-    if _SFC[1] is not None and time.time()-_SFC[0]<1.5: return {k:list(v) for k,v in _SFC[1].items()}
+    if _SFC[1] is not None and time.time()-_SFC[0]<4: return {k:list(v) for k,v in _SFC[1].items()}
     s={}
     for l in run('ps','-eo','pid=,etimes=,args=').stdout.splitlines():
         p=l.split(None,2)
@@ -1010,12 +1022,13 @@ def ssh_on():
     for n,t in SACT.items():
         if now-t<35 and not s.get(n): s[n]=1
     return s
-WSMAP='/run/rexui-ws'
+WSMAP='/run/rexui-ws'; _SIPC=[0,'']
 def ssh_ips():
     """{user: [ip, ...]} for open SSH sessions. Users who came through the WS proxy or HAProxy show their real IP
     (the WS proxy writes it to /run/rexui-ws/<port>); SSH through stunnel only shows 'SSL' because stunnel hides it."""
     peer={}
-    for l in run('ss','-tnpH','state','established','( sport = :%d )'%P('SSH_PORT',22)).stdout.splitlines():
+    if time.time()-_SIPC[0]>4: _SIPC[0],_SIPC[1]=time.time(),run('ss','-tnpH','state','established','( sport = :%d )'%P('SSH_PORT',22)).stdout
+    for l in _SIPC[1].splitlines():
         f=l.split()
         if len(f)<5: continue
         ip,_,pt=f[3].rpartition(':'); ip=ip.strip('[]')
@@ -2118,7 +2131,7 @@ def ib_api(a,d):
     if h_on(): threading.Thread(target=h_sync,daemon=True).start()   # paths of inbounds may have changed (443 mode routes)
     return res
 def ib_view(L=None):
-    L=ib_load() if L is None else L; s=sload(); us=[u for u in uload() if hasx(u)]
+    L=ib_load() if L is None else L; s=sload(); us=[u for u in uload_ro() if hasx(u)]
     out=[]
     for x in L:
         sni=x['sni'] or (s['rsni'] if x.get('b')=='reality' else '')
@@ -2161,7 +2174,7 @@ def ib_freeze(L):
     if ch: usave(us)
 def xray_ports():
     """TCP ports Xray listens on for users (for bans and checks)."""
-    ps=sorted({x['port'] for x in ib_load() if ib_ok(x) and x['port'] not in (80,443)}|{rport(ureal(u,sload())[0]) for u in uload() if hasx(u) and u.get('rtarget')})
+    ps=sorted({x['port'] for x in ib_load() if ib_ok(x) and x['port'] not in (80,443)}|{rport(ureal(u,sload())[0]) for u in uload_ro() if hasx(u) and u.get('rtarget')})
     return ps+([443,80] if h_on() else [])
 
 # ---------- SSH traffic (iptables owner/connmark) ----------
@@ -2171,7 +2184,7 @@ def uidof(n):
     try: return pwd.getpwnam(n).pw_uid
     except KeyError: return None
 def ssh_rules(force=False):
-    uids=tuple(sorted(x for x in (uidof(u['name']) for u in uload()) if x))
+    uids=tuple(sorted(x for x in (uidof(u['name']) for u in uload_ro()) if x))
     if uids==RUIDS[0] and not force: return
     if not shutil.which('iptables'): return
     ssh_collect(); SP=str(P('SSH_PORT',22))
@@ -2185,20 +2198,68 @@ def ssh_rules(force=False):
             R+=[['-A','REXUI_OUT','-m','owner','--uid-owner',str(uid)]+cm+['-j','CONNMARK','--set-mark',str(uid)],['-A','REXUI_IN','-m','connmark','--mark',str(uid)]+cm]
         # one iptables-restore call for all users (was 2 calls per user: slow with many users); old way if it is missing or fails
         txt='*mangle\n'+''.join(' '.join(r)+'\n' for r in R)+'COMMIT\n'
-        if not (shutil.which(f+'-restore') and (run(f+'-restore','-w','--noflush',inp=txt).returncode==0 or run(f+'-restore','--noflush',inp=txt).returncode==0)):
+        ok=shutil.which(f+'-restore') and (run(f+'-restore','-w','--noflush',inp=txt).returncode==0 or run(f+'-restore','--noflush',inp=txt).returncode==0)
+        # check that the rules are really there: on some servers '-restore' writes to another backend (legacy / nft) than '{f}'
+        if ok and any(ipt(f,'-S',c).stdout.count('--comment u')!=len(uids) for c in CH): ok=False; log('%s-restore did not add the SSH traffic rules, adding them one by one'%f)
+        if not ok:
             ipt(f,'-F','REXUI_OUT'); ipt(f,'-F','REXUI_IN')
             for r in R: ipt(f,*r)
     RUIDS[0]=uids
-PEND={}
+PEND={}; SSHC={'ipt':0,'ss':0,'heal':0}
 def ssh_collect():
+    """SSH bytes per user since the last call, from the iptables counters. One 'iptables -L -Z' per family for the
+    whole mangle table (was 2 per family plus checks): read and reset in one go, so nothing is counted twice."""
+    cnt={}; jump={}; ok=True
     for f in FAM:
-        for c in CH:
-            for l in ipt(f,'-L',c,'-n','-v','-x','-Z').stdout.splitlines():
-                m=re.search(r'/\* u(\d+) \*/',l)
-                if m:
-                    try: b=int(l.split()[1])
-                    except (IndexError,ValueError): continue
-                    k=('up' if c=='REXUI_OUT' else 'down'); x=PEND.setdefault(int(m[1]),{'up':0,'down':0}); x[k]+=b
+        r=ipt(f,'-L','-n','-v','-x','-Z')
+        if r.returncode: ok=False; continue
+        ch=None
+        for l in r.stdout.splitlines():
+            if l.startswith('Chain '): ch=l.split()[1]; continue
+            p=l.split()
+            if ch in ('INPUT','OUTPUT') and len(p)>2 and p[2] in CH: jump[(f,p[2])]=1
+            if ch not in CH: continue
+            m=re.search(r'/\* u(\d+) \*/',l)
+            if not m: continue
+            try: b=int(p[1])
+            except (IndexError,ValueError): continue
+            cnt[(f,ch,int(m[1]))]=b
+            x=PEND.setdefault(int(m[1]),{'up':0,'down':0}); x['up' if ch=='REXUI_OUT' else 'down']+=b
+    # the rules were removed (firewall tool, reboot, another script): put them back
+    if ok and RUIDS[0] and time.time()-SSHC['heal']>60:
+        bad=any(not jump.get((f,c)) for f in FAM for c in CH) or any(sum(1 for k in cnt if k[0]==f and k[1]==c)<len(RUIDS[0]) for f in FAM for c in CH)
+        if bad: SSHC['heal']=time.time(); log('ssh traffic rules were missing: adding them again'); threading.Thread(target=ssh_rules,args=(True,),daemon=True).start()
+SSPREV={}; SSINIT=[False]
+def ss_parse(txt):
+    """'ss -tinpH state established' -> [(pid, local, peer, sent, received)]"""
+    out=[]; cur=None
+    for l in txt.splitlines():
+        if not l.strip(): continue
+        if not l[0].isspace():
+            t=[x for x in l.split() if not x.startswith('users:')]
+            ad=[x for x in t if ':' in x and x.rsplit(':',1)[1].isdigit()]
+            pm=re.findall(r'pid=(\d+)',l)
+            cur=[int(pm[0]) if pm else 0,ad[0] if ad else '',ad[1] if len(ad)>1 else '',0,0]; out.append(cur)
+        elif cur is not None:
+            m=re.search(r'bytes_sent:(\d+)',l) or re.search(r'bytes_acked:(\d+)',l)
+            if m: cur[3]=int(m[1])
+            m=re.search(r'bytes_received:(\d+)',l)
+            if m: cur[4]=int(m[1])
+    return [tuple(x) for x in out]
+def ssh_ss_counts():
+    """Traffic of the sockets each SSH session opened (its tunnels), from 'ss'. Backup for servers where the
+    iptables owner match does not see SSH traffic. Bytes since the last call, per user name."""
+    sf=sessions_full(); own={pid:n for n,v in sf.items() for _,pid in v}
+    if not own or not shutil.which('ss'): SSPREV.clear(); return {}
+    sp=str(P('SSH_PORT',22)); cur={}; res={}
+    for pid,la,pa,snt,rcv in ss_parse(run('ss','-tinpH','state','established').stdout):
+        n=own.get(pid)
+        if not n or la.rsplit(':',1)[-1]==sp: continue          # the client's own connection to sshd is not tunnel traffic
+        k=(pid,la,pa); cur[k]=(snt,rcv); o=SSPREV.get(k,(0,0))
+        if SSINIT[0]:
+            e=res.setdefault(n,[0,0]); e[0]+=max(0,snt-o[0]); e[1]+=max(0,rcv-o[1])
+    SSPREV.clear(); SSPREV.update(cur); SSINIT[0]=True
+    return res
 def purge():
     for u in uload(): run('pkill','-KILL','-u',u['name']); run('userdel','-r',u['name'])
     for f in FAM:
@@ -2262,13 +2323,16 @@ def xray_live(old,new,ch):
             IPSEEN.pop(n,None)
         bans_apply()
     return True
+XIN=[]
 def xstats():
     d={}
     if not os.path.exists(XBIN): return d
-    r=run(XBIN,'api','statsquery','--server='+XAPI,'-pattern','user>>>','-reset',t=10)
+    # one query for users and inbounds (was two): xstats_in() reads the inbound part from XIN
+    r=run(XBIN,'api','statsquery','--server='+XAPI,'-reset',t=10); XIN[:]=[]
     if r.returncode: return d
     try: items=json.loads(r.stdout).get('stat') or []
     except Exception: items=[{'name':a,'value':b} for a,b in re.findall(r'"name":\s*"([^"]+)"[^}]*?"value":\s*"?(\d+)',r.stdout)]
+    XIN[:]=[it for it in items if str(it.get('name','')).startswith('inbound>>>')]
     for it in items:
         p=str(it.get('name','')).split('>>>')
         if len(p)==4 and p[0]=='user':
@@ -2422,6 +2486,15 @@ def hist30(u):
 UACC={}; ULAST=[0.0]
 def collect(flush=False):
     ssh_collect(); xs=xstats(); xstats_in(); now=time.time()
+    try:
+        sc=ssh_ss_counts()
+        for n,(a,b) in sc.items():
+            uid=uidof(n)
+            if uid is None or not (a or b): continue
+            v=PEND.setdefault(uid,{'up':0,'down':0})
+            if v['up'] or v['down']: SSHC['ipt']+=1
+            else: v['up']+=a; v['down']+=b; SSHC['ss']+=1
+    except Exception as e: log('ssh socket count:',repr(e))
     try: ov_poll()
     except Exception as e: log('openvpn poll:',repr(e))
     try: hy_poll()
@@ -2547,7 +2620,7 @@ def kick(n):
     IPSEEN.pop(n,None); bans_apply()
 def devices():
     ss=sessions_full(); now=time.time()
-    for u in uload():
+    for u in uload_ro():
         lim=int(u.get('dev',0) or 0); n=u['name']
         if lim<=0: continue
         s=sorted(ss.get(n,[]))
@@ -2558,7 +2631,7 @@ def devices():
                 if DBLK.get(ip,0)<now: DBLK[ip]=now+BANT; log('device limit: blocked a DNS device of',n)
             elif BANS.get(ip,0)<now and not shared(ip,n): BANS[ip]=now+BANT; log('device limit: blocked',ip,'for',n)
     bans_apply(); dblk_write()
-    try: ov_devices(uload())
+    try: ov_devices(uload_ro())
     except Exception as e: log('openvpn devices:',repr(e))
 DBLK={}; DBLKW=[None]
 def dblk_write():
@@ -2574,7 +2647,7 @@ def dblk_write():
     except OSError: pass
 def online():
     ss=ssh_on(); si=ssh_ips(); out=[]
-    for u in uload():
+    for u in uload_ro():
         n=u['name']; ips=xips_on(n); s=ss.get(n,0); ov=[{'ip':c['ip'],'since':c['since']} for c in OVON.get(n,[])]; hy=HYON.get(n,0)+UCON.get(n,0); wg=WGON.get(n)
         if s or ips or ov or hy or wg: out.append({'name':n,'ssh':s,'sips':si.get(n,[]),'ips':ips,'ov':ov,'hy':hy,'wg':wg['ip'] if wg else '','dev':u.get('dev',0),'kind':kind(u)})
     return out
@@ -3160,12 +3233,12 @@ def spd_ssh_in(devs,L):
     return b
 def spd_ifb(on):
     if on:
-        if run('ip','link','show',SPIFB).returncode:
+        if not link_up(SPIFB):
             run('modprobe','ifb','numifbs=0'); run('modprobe','act_connmark'); run('modprobe','act_mirred')
             r=run('ip','link','add',SPIFB,'type','ifb')
             if r.returncode: log('speed limit: no IFB device (SSH download can not be limited):',(r.stderr or '').strip()[-150:]); return False
         run('ip','link','set',SPIFB,'up'); return True
-    if run('ip','link','show',SPIFB).returncode==0: run('ip','link','del',SPIFB)
+    if link_up(SPIFB): run('ip','link','del',SPIFB)
     return False
 def spd_clear():
     for d in SPST['devs'] or spd_devs(): run('tc','qdisc','del','dev',d,'root'); run('tc','qdisc','del','dev',d,'ingress')
@@ -3472,11 +3545,12 @@ def wg_conf(us=None):
         if haswg(u) and u.get('wgp') and u.get('wgip') and ustate(u,t)=='active' and WGKICK.get(u['name'],0)<now:
             L+=['','[Peer]','PublicKey = '+u['wgp']]+(['PresharedKey = '+u['wgs']] if u.get('wgs') else [])+['AllowedIPs = %s/32'%u['wgip']]
     return '\n'.join(L)+'\n'
+def link_up(n): return os.path.isdir('/sys/class/net/'+n)
 def wg_up():
     """Creates the WireGuard interface and its firewall rules if they are missing."""
     if not wg_on(): return False
     with WGL:
-        if run('ip','link','show',WGIF).returncode:
+        if not link_up(WGIF):
             run('modprobe','wireguard')
             r=run('ip','link','add',WGIF,'type','wireguard')
             if r.returncode:
@@ -3510,7 +3584,7 @@ def wg_sync(us=None):
     """Puts the active WireGuard users on the interface. Connected users stay connected."""
     if not wg_on(): return
     cfg=wg_conf(us)
-    if cfg==WGST['cfg'] and run('ip','link','show',WGIF).returncode==0: return
+    if cfg==WGST['cfg'] and link_up(WGIF): return
     if not wg_up(): return
     with WGL:
         wtext(WGD+'/rxwg.conf',cfg)
@@ -3531,7 +3605,7 @@ def wg_dump():
     return out
 def wg_poll():
     if not wg_on(): return
-    d=wg_dump(); by={u.get('wgp'):u['name'] for u in uload() if haswg(u) and u.get('wgp')}; now=time.time(); WGON.clear()
+    d=wg_dump(); by={u.get('wgp'):u['name'] for u in uload_ro() if haswg(u) and u.get('wgp')}; now=time.time(); WGON.clear()
     for pk,(ip,hs,rx,tx) in d.items():
         n=by.get(pk)
         if not n: continue
@@ -4601,7 +4675,7 @@ def ustate_part(uh):
     return {'uh':h} if uh and uh==h else {'users':L,'uh':h}
 def users_list():
     on=ssh_on(); now=time.time(); out=[]; td=today()
-    for u in uload():
+    for u in uload_ro():
         st=ustate(u); nip=len(IPSEEN.get(u['name'],{})); o=on.get(u['name'],0)+len(OVON.get(u['name'],[]))+HYON.get(u['name'],0)+UCON.get(u['name'],0)+(1 if u['name'] in WGON else 0)+((nip or 1) if now-XACT.get(u['name'],0)<XONW else 0)
         out.append({'name':u['name'],'exp':u['exp'],'lim':u['lim'],'used':u['up']+u['down'],'on':o,'dev':u.get('dev',0),'rday':u.get('rday',0),'note':u.get('note','')[:80],'created':u.get('created',''),'fdays':u.get('fdays',0),'trial':u.get('trial',False),'expts':u.get('expts',0),'kind':kind(u),
                     'st':'online' if st=='active' and o else st,'spd':SPD.get(u['name'],[0,0]) if o else [0,0],'slim':int(u.get('slim',0) or 0),'seen':max(int(u.get('seen',0) or 0),LSEEN.get(u['name'],0)),
@@ -4609,8 +4683,22 @@ def users_list():
     return out
 
 # ---------- services ----------
+_LSC={}
 def listening(udp=False):
+    """Ports that listen (TCP) or are bound (UDP). Asks 'ss' for listening sockets only (reading /proc/net/tcp
+    means every connection of the server: slow on a busy VPN server). Kept 5 s."""
+    c=_LSC.get(udp)
+    if c and time.time()-c[0]<5: return set(c[1])
     s=set()
+    if shutil.which('ss'):
+        r=run('ss','-ulnH' if udp else '-tlnH')
+        if r.returncode==0:
+            for l in r.stdout.splitlines():
+                f=l.split()
+                if len(f)>3:
+                    m=re.search(r':(\d+)$',f[3])
+                    if m: s.add(int(m[1]))
+            _LSC[udp]=(time.time(),s); return set(s)
     for f in (('/proc/net/udp','/proc/net/udp6') if udp else ('/proc/net/tcp','/proc/net/tcp6')):
         for l in rd(f).splitlines()[1:]:
             p=l.split()
@@ -4618,13 +4706,16 @@ def listening(udp=False):
     return s
 UNITS=['ssh','sshd','stunnel4','ws-ssh','badudp','fail2ban','xray','rexui-ovpn@rx1194','rexui-ovpn@rx110','squid','rexui-hy2','rexui-udpc','rexui-wg','rexui-dns','rexui-slip','rexui-vay']
 RESTART={'haproxy','ssh','stunnel4','ws-ssh','badudp','fail2ban','xray','rexui-ovpn@rx1194','rexui-ovpn@rx110','squid','rexui-hy2','rexui-udpc','rexui-wg','rexui-dns','rexui-slip','rexui-vay'}
+_UNC=[0,None]
 def units():
+    if _UNC[1] is not None and time.time()-_UNC[0]<5: return dict(_UNC[1])
     st={}
     for blk in run('systemctl','show','-p','Id,LoadState,ActiveState',*[u+'.service' for u in UNITS]).stdout.strip().split('\n\n'):
         kv=dict(x.split('=',1) for x in blk.splitlines() if '=' in x)
         i=kv.get('Id','').replace('.service','')
         if i: st[i]=(kv.get('LoadState',''),kv.get('ActiveState',''))
-    return st
+    _UNC[0],_UNC[1]=time.time(),st
+    return dict(st)
 def xsvc():
     return [('Xray','xray',0)] if os.path.exists(XBIN) else []
 def xports():
@@ -4826,6 +4917,19 @@ def monitor():
                 except Exception: pass
         except Exception as e: log('monitor:',repr(e))
 def conn():
+    """Open TCP and UDP sockets. From /proc/net/sockstat (a few lines) instead of reading every socket line
+    of /proc/net/tcp: that file is large and slow to read on a busy VPN server."""
+    t=u=0; got=False
+    for f in ('/proc/net/sockstat','/proc/net/sockstat6'):
+        for l in rd(f).splitlines():
+            p=l.split()
+            if not p: continue
+            kv=dict(zip(p[1::2],p[2::2]))
+            try:
+                if p[0] in ('TCP:','TCP6:'): t+=int(kv.get('inuse',0))+int(kv.get('tw',0)); got=True
+                elif p[0] in ('UDP:','UDP6:'): u+=int(kv.get('inuse',0)); got=True
+            except ValueError: pass
+    if got: return t,u
     c=lambda fs:sum(max(0,len(rd(f).splitlines())-1) for f in fs)
     return c(('/proc/net/tcp','/proc/net/tcp6')),c(('/proc/net/udp','/proc/net/udp6'))
 INFO={}; IPS={'v4':'','v6':''}
@@ -4870,12 +4974,14 @@ def cloud_guide():
     return {'cloud':k,'name':nm,'where':where,'tcp':tcp,'udp':udp if not uc_on() else [],'udpr':ur}
 
 XVER=['']
+XUPC=[0,0]
 def xinfo():
     if not XVER[0] and os.path.exists(XBIN):
         m=re.search(r'Xray\s+([0-9.]+)',run(XBIN,'version',t=10).stdout); XVER[0]=m[1] if m else '?'
     up=0
     try:
-        v=int(run('systemctl','show','xray','-p','ActiveEnterTimestampMonotonic','--value',t=10).stdout.strip() or 0)
+        if time.time()-XUPC[0]>15: XUPC[0]=time.time(); XUPC[1]=int(run('systemctl','show','xray','-p','ActiveEnterTimestampMonotonic','--value',t=10).stdout.strip() or 0)
+        v=XUPC[1]
         if v: up=max(0,float(rd('/proc/uptime','0').split()[0])-v/1e6)
     except ValueError: pass
     return {'ver':XVER[0],'up':up}
@@ -4910,11 +5016,7 @@ def tr_proto(p,up,down):
     if not (up or down): return
     with TRL: e=TR['proto'].setdefault(today(),{}).setdefault(p,[0,0]); e[0]+=up; e[1]+=down
 def xstats_in():
-    if not os.path.exists(XBIN): return
-    r=run(XBIN,'api','statsquery','--server='+XAPI,'-pattern','inbound>>>','-reset',t=10)
-    if r.returncode: return
-    try: items=json.loads(r.stdout).get('stat') or []
-    except Exception: items=[{'name':a,'value':b} for a,b in re.findall(r'"name":\s*"([^"]+)"[^}]*?"value":\s*"?(\d+)',r.stdout)]
+    items=list(XIN); XIN[:]=[]
     for it in items:
         p=str(it.get('name','')).split('>>>')
         if len(p)==4 and p[1].startswith('vless-reality-'): p[1]='vless-reality'
@@ -4927,7 +5029,7 @@ def xstats_in():
             tr_proto(PNAME[p[1]],v if p[3]=='uplink' else 0,v if p[3]=='downlink' else 0)
 def stats():
     t=today(); ym=t[:7]; dd=datetime.date.today(); tu,mu=[],[]
-    for u in uload():
+    for u in uload_ro():
         h=u.get('hist') or {}; a=sum(h.get(t,[0,0])); b=sum(sum(v) for k,v in h.items() if k.startswith(ym))
         if a: tu.append([u['name'],a])
         if b: mu.append([u['name'],b])
@@ -5572,7 +5674,7 @@ def rdefault(d):
     s=sload(); s['rsni']=h; wjson(SETF,s,0o600); xray_apply(); return {'ok':1}
 
 # ---------- ReXUI new version check (GitHub, every 6 hours) ----------
-RXVER='2.1.2'; RXURL=os.environ.get('REXUI_UPURL','https://raw.githubusercontent.com/chaliraza777/ReXUI/main/install.sh'); RXUPF=T+'/rxup.json'; RXUP={'latest':'','t':0}
+RXVER='2.1.3'; RXURL=os.environ.get('REXUI_UPURL','https://raw.githubusercontent.com/chaliraza777/ReXUI/main/install.sh'); RXUPF=T+'/rxup.json'; RXUP={'latest':'','t':0}
 def vtup(v): return tuple(int(x) for x in re.findall(r'\d+',v)[:3])
 def rx_check(manual=False):
     import urllib.request
@@ -6511,15 +6613,15 @@ a.btn{text-decoration:none;color:var(--t)}a.btn.pri{color:#fff}
 <label for="lp">Password</label><div class="fi"><span data-i="lock"></span><input id="lp" type="password" autocomplete="current-password"><button type="button" class="ib" id="lpe" aria-label="Show password"></button></div>
 <div id="lcw" hidden><label for="lc">6-digit code from your authenticator app</label><div class="fi"><span data-i="shield"></span><input id="lc" inputmode="numeric" autocomplete="one-time-code" maxlength="6"></div></div>
 <div id="capw" hidden><label for="lcap">Type the letters from the picture</label><div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><img id="capi" alt="Security check picture" width="200" height="64" style="border-radius:8px;max-width:100%"><button type="button" class="ib" id="capr" aria-label="Show a new picture"></button></div><div class="fi"><span data-i="shield"></span><input id="lcap" autocapitalize="characters" autocomplete="off" spellcheck="false" maxlength="8"></div></div>
-<div class="err" id="le" role="alert"></div><button class="btn pri lbtn">Log in</button><p class="lft">Protected panel · ReXUI v2.1.2</p></form></div>
-<div id="app" hidden><aside><div class="brand"><b class="logo blogo" aria-label="ReXUI"><span>Re</span><i>X</i><span>UI</span></b><button class="ib sxb" aria-label="Search" title="Search (/)" style="margin-left:auto"></button><button class="ib lgb" aria-label="Language" title="Language"></button><button class="ib thb" id="th" aria-label="Switch theme"></button></div><nav id="nav"></nav><button type="button" class="gdl upl" id="sbup" data-rxk></button><a class="gdl spl" href="#" data-sp="1">⚡ Speed test</a><a class="gdl" href="#" data-gd="1">How to set up your server</a><a class="pwr" href="https://github.com/chaliraza777/ReXUI" target="_blank" rel="noopener">Powered by <b>ReXUI</b> v2.1.2</a></aside>
-<main><div id="mt"><b class="logo blogo" aria-label="ReXUI"><span>Re</span><i>X</i><span>UI</span></b><button class="ib sxb" aria-label="Search"></button><button class="ib lgb" aria-label="Language" title="Language"></button><button class="ib thb" aria-label="Switch theme"></button><button class="ib" id="lo2" aria-label="Log out"></button></div><div id="cbn"></div><div class="hdr"><span class="chip" id="xs"></span><span class="ver">ReXUI v2.1.2</span><small class="m" id="upd" style="margin-left:auto"></small></div><div id="pg"></div><a class="gdl gdm spl" href="#" data-sp="1">⚡ Speed test</a><a class="gdl gdm" href="#" data-gd="1">How to set up your server</a><a class="pwm" href="https://github.com/chaliraza777/ReXUI" target="_blank" rel="noopener">Powered by ReXUI v2.1.2</a></main><nav id="bn" aria-label="Main"></nav></div>
+<div class="err" id="le" role="alert"></div><button class="btn pri lbtn">Log in</button><p class="lft">Protected panel · ReXUI v2.1.3</p></form></div>
+<div id="app" hidden><aside><div class="brand"><b class="logo blogo" aria-label="ReXUI"><span>Re</span><i>X</i><span>UI</span></b><button class="ib sxb" aria-label="Search" title="Search (/)" style="margin-left:auto"></button><button class="ib lgb" aria-label="Language" title="Language"></button><button class="ib thb" id="th" aria-label="Switch theme"></button></div><nav id="nav"></nav><button type="button" class="gdl upl" id="sbup" data-rxk></button><a class="gdl spl" href="#" data-sp="1">⚡ Speed test</a><a class="gdl" href="#" data-gd="1">How to set up your server</a><a class="pwr" href="https://github.com/chaliraza777/ReXUI" target="_blank" rel="noopener">Powered by <b>ReXUI</b> v2.1.3</a></aside>
+<main><div id="mt"><b class="logo blogo" aria-label="ReXUI"><span>Re</span><i>X</i><span>UI</span></b><button class="ib sxb" aria-label="Search"></button><button class="ib lgb" aria-label="Language" title="Language"></button><button class="ib thb" aria-label="Switch theme"></button><button class="ib" id="lo2" aria-label="Log out"></button></div><div id="cbn"></div><div class="hdr"><span class="chip" id="xs"></span><span class="ver">ReXUI v2.1.3</span><small class="m" id="upd" style="margin-left:auto"></small></div><div id="pg"></div><a class="gdl gdm spl" href="#" data-sp="1">⚡ Speed test</a><a class="gdl gdm" href="#" data-gd="1">How to set up your server</a><a class="pwm" href="https://github.com/chaliraza777/ReXUI" target="_blank" rel="noopener">Powered by ReXUI v2.1.3</a></main><nav id="bn" aria-label="Main"></nav></div>
 <div id="dt" hidden><div class="dts"><div class="dnth"><b>User details</b><button class="btn sm" id="dx" aria-label="Close">Close</button></div><div id="dtb"></div></div></div>
 <div id="md" hidden><form class="card" id="mf"></form></div>
 <div id="sxo" hidden><div class="sxp" role="dialog" aria-label="Search"><div class="fi"><span data-i="search"></span><input id="sxi" placeholder="Search users, settings, tools..." autocomplete="off" spellcheck="false" aria-label="Search"><button type="button" class="btn sm" id="sxx">Esc</button></div><div id="sxr" role="listbox"></div></div></div>
 <div id="shm" hidden><div class="card shc" role="dialog" aria-label="Share account"><div class="ct"><b>Share account</b><button class="btn sm" id="shx">Close</button></div><img id="shi" alt="Account card with QR code"><div class="mr"><button type="button" class="btn" id="shc">Copy text</button><button type="button" class="btn" id="shd">Download</button><button type="button" class="btn pri" id="shs">Share</button></div></div></div>
 <div id="qrm" hidden><div class="card qrc"><div class="ct"><b id="qrt"></b><button class="btn sm" id="qrx">Close</button></div><div id="qrs"></div><p class="note" id="qrn" style="margin-top:10px;text-align:center">Scan with v2rayNG, NekoBox or Hiddify</p></div></div>
-<script src="/i18n.js?v=2.1.2"></script>
+<script src="/i18n.js?v=2.1.3b"></script>
 <script src="/qr.js"></script>
 <script>
 const ls=(k,v)=>{try{if(v===undefined)return localStorage.getItem(k);localStorage.setItem(k,v)}catch(e){return null}};
@@ -7709,7 +7811,7 @@ details summary{cursor:pointer;font-weight:600;padding:4px 0}details[open] summa
 </style><style id="acs"></style></head><body>
 <div class="w" id="app"></div><p style="text-align:center;margin:0 0 8px"><button type="button" class="btn" id="lgu" data-nt style="font-size:13px">🌐 <span id="lgn"></span></button></p><p style="text-align:center;font-size:12px;color:var(--m);margin:0 0 30px">Powered by <a href="https://github.com/chaliraza777/ReXUI" target="_blank" rel="noopener" style="color:var(--m)">ReXUI</a></p>
 <div id="qrm" hidden><div class="card"><div class="cbh"><b id="qrt"></b><button class="btn" id="qrx">Close</button></div><div class="qr" id="qrs"></div></div></div>
-<script src="/i18n.js?v=2.1.2"></script>
+<script src="/i18n.js?v=2.1.3b"></script>
 <script src="/qr.js"></script>
 <script>
 const U=__DATA__;
@@ -8206,7 +8308,7 @@ hr(){ echo -e "${D}  ───────────────────�
 info(){
   . $CF; local U H
   U=$(url)
-  echo -e "${W}  ReXUI v2.1.2 · Current Settings${N}"; hr
+  echo -e "${W}  ReXUI v2.1.3 · Current Settings${N}"; hr
   kv "Panel user" "$(python3 $PY user) ${D}(hash only, option 4 sets a new one)${N}"
   kv "Panel port" "$PANEL_PORT"
   kv "Web path" "/$WEB_PATH/"
@@ -8520,7 +8622,7 @@ ms(){ echo -e "${B}├───────────────────�
 while true; do
   clear
   echo -e "${B}╔══════════════════════════════════════════════════╗${N}"
-  printf "${B}║${N}  ${W}%-30s${N}${D}%18s${N}${B}║${N}\n" "ReXUI Panel Management Script" "v2.1.2 "
+  printf "${B}║${N}  ${W}%-30s${N}${D}%18s${N}${B}║${N}\n" "ReXUI Panel Management Script" "v2.1.3 "
   echo -e "${B}╚══════════════════════════════════════════════════╝${N}"
   echo -e "${B}┌──────────────────────────────────────────────────┐${N}"
   mi 0 "Exit Script"; ms

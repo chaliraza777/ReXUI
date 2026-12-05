@@ -6,7 +6,7 @@
 
 **One panel for SSH, V2Ray, OpenVPN, UDP Custom, WireGuard and DNS tunnels, with a one-file installer.<br>Everything on port 443 and 80.**
 
-![version](https://img.shields.io/badge/version-2.1.2-1677ff) ![license](https://img.shields.io/badge/license-GPL--3.0-16a34a) ![os](https://img.shields.io/badge/Ubuntu%20%7C%20Debian-x86__64%20%7C%20arm64-6b7385)
+![version](https://img.shields.io/badge/version-2.1.3-1677ff) ![license](https://img.shields.io/badge/license-GPL--3.0-16a34a) ![os](https://img.shields.io/badge/Ubuntu%20%7C%20Debian-x86__64%20%7C%20arm64-6b7385)
 
 </div>
 
@@ -25,16 +25,16 @@
 
 ---
 
-## What's new in 2.1.2
+## What's new in 2.1.3
 
+- **Fixed: SSH data usage and "last seen" were not counted on some servers.** The panel now also counts each SSH tunnel from the server's own connection list, and puts the SSH traffic rules back by itself if something removes them
+- **Lighter on CPU and RAM:** about half as many background programs, users read once instead of many times a minute, and no more reading every connection of the server to count sockets or find open ports
+
+**From 2.1.2:**
 - **New inbound protocols:** Shadowsocks (2022 and classic ciphers), Mixed (SOCKS5 + HTTP on one port), Tunnel (port forward)
 - **gRPC** for VLESS and Trojan, **fallbacks** for VLESS / Trojan on TCP, **Listen IP**, **Exclude from subscription**, **Cipher Suites**
 - **1-click** makes every protocol: on 443 / 80 where it works, on its own port where it does not
-- Any TLS version works with 443 / 80 mode; port errors suggest a free port
-- New white dropdowns in the inbound form
 - **Server check fixed:** no more false "stopped" for UDP ports or "port conflict" for UDP Custom; Xray is one line again on Overview, with its ports
-- **Inbound status:** retries when check-host.net is busy, explains UDP ports, shows "local only" for 127.0.0.1
-- All new text in every language
 
 ---
 

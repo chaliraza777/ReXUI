@@ -6,7 +6,7 @@
 
 **One panel for SSH, V2Ray, OpenVPN, UDP Custom, WireGuard and DNS tunnels, with a one-file installer.<br>Everything on port 443 and 80.**
 
-![version](https://img.shields.io/badge/version-2.1.1-1677ff) ![license](https://img.shields.io/badge/license-GPL--3.0-16a34a) ![os](https://img.shields.io/badge/Ubuntu%20%7C%20Debian-x86__64%20%7C%20arm64-6b7385)
+![version](https://img.shields.io/badge/version-2.1.2-1677ff) ![license](https://img.shields.io/badge/license-GPL--3.0-16a34a) ![os](https://img.shields.io/badge/Ubuntu%20%7C%20Debian-x86__64%20%7C%20arm64-6b7385)
 
 </div>
 
@@ -15,7 +15,7 @@
 | Type | What you get |
 |---|---|
 | **SSH** | SSH · SSL · WebSocket · UDPGW, payloads, SSH banner |
-| **V2Ray (Xray)** | VLESS / VMess / Trojan · TCP, XHTTP, WS, HTTPUpgrade, gRPC · TLS, Reality, ECH |
+| **V2Ray (Xray)** | VLESS / Trojan / Shadowsocks / Mixed (SOCKS + HTTP) / Tunnel · TCP, XHTTP, WS, HTTPUpgrade, gRPC · TLS, Reality, ECH |
 | **CDN** | Cloudflare CDN (your server IP stays hidden) |
 | **OpenVPN** | TCP + HTTP proxy, .ovpn per user |
 | **UDP Custom** | HTTP Custom app · Hysteria2 (UDP, port hopping) |
@@ -25,16 +25,18 @@
 
 ---
 
-## What's new in 2.1.1
+## What's new in 2.1.2
 
-- **Address per inbound:** a new Address box under Port (your domain, another IP or a Cloudflare IP / host). Empty = your server address
-- **CDN configs use the inbound's own SNI and Host** when you set them
-- **Removed:** the Cloud front (Google Cloud Run and Docker host)
-- Long config names no longer push the QR / Copy buttons out; the provider firewall card wraps cleanly
-- **Settings new look:** header, icons on the tabs, colourful tiles for the general settings
-- **Faster:** adding / editing users on big servers (one command for all SSH traffic rules), lighter live page, the panel page is cached by the browser
-- **Network ports** in 3 tabs: 443 mode, Ports, Provider firewall
-- **Phone app install fixed:** the Install button always shows, with steps for every phone browser
+- **New inbound protocols:** Shadowsocks (2022 and classic ciphers), Mixed (SOCKS5 + HTTP on one port), Tunnel (port forward)
+- **gRPC** for VLESS and Trojan, **fallbacks** for VLESS / Trojan on TCP, **Listen IP**, **Exclude from subscription**, **Cipher Suites**
+- **1-click** makes every protocol: on 443 / 80 where it works, on its own port where it does not
+- Any TLS version works with 443 / 80 mode; port errors suggest a free port
+- New white dropdowns in the inbound form
+- **Server check fixed:** no more false "stopped" for UDP ports or "port conflict" for UDP Custom; Xray is one line again on Overview, with its ports
+- **Inbound status:** retries when check-host.net is busy, explains UDP ports, shows "local only" for 127.0.0.1
+- All new text in every language
+
+---
 
 ## Server setup (step by step)
 
@@ -98,7 +100,9 @@ At the end it prints the **panel link, login and the ports to open**. Save them.
 - Share card image with QR for WhatsApp, new link / UUID / certificate in one tap
 
 **Inbounds (V2Ray)**
-- VLESS or Trojan on any port, TCP / XHTTP / WS / HTTPUpgrade, None / TLS / Reality, Cloudflare CDN
+- VLESS or Trojan on any port, TCP / XHTTP / WS / HTTPUpgrade / gRPC, None / TLS / Reality, Cloudflare CDN
+- Shadowsocks (2022-blake3, AES-GCM, ChaCha20), Mixed (SOCKS5 + HTTP), Tunnel (port forward)
+- Fallbacks (by SNI, ALPN or path), Listen IP, Exclude from subscription, Cipher Suites
 - Vision flow, HTTP obfuscation, XHTTP modes, WS heartbeat and headers, TCP Fast Open, fragment
 - TLS min / max, Reject Unknown SNI, ECH, own certificate, uTLS fingerprint and ALPN
 - Reality with several SNIs and Short IDs, SpiderX, Scan and Find Targets
@@ -111,7 +115,7 @@ At the end it prints the **panel link, login and the ports to open**. Save them.
 
 **443 mode (HAProxy)**
 - TLS protocols on **443** (SSH SSL, SSH WS TLS, VLESS / Trojan with WS, HTTPUpgrade, XHTTP and TCP+TLS, OpenVPN), plain WebSocket and VLESS / Trojan WS, HTTPUpgrade, XHTTP without TLS on **80**
-- Not on 443 (they need their own port): Reality, Vision, VLESS Encryption, ECH, an own certificate file, fragment, TCP Fast Open
+- Not on 443 (they need their own port): Reality, Vision, VLESS Encryption, ECH, gRPC, Shadowsocks, Mixed, Tunnel, an own certificate file, fragment, TCP Fast Open
 - Works with any SNI, the old ports stay open as a second choice, users see both
 - Checks itself on start, rolls back if a check fails, watchdog restarts it or turns it off and tells you on Telegram
 - One button in **Settings → Network ports**, or `menu` → 443 mode

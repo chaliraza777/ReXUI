@@ -6,9 +6,31 @@
 
 **One panel for SSH, V2Ray, OpenVPN, UDP Custom, WireGuard and DNS tunnels, with a one-file installer.<br>Everything on port 443 and 80.**
 
-![version](https://img.shields.io/badge/version-2.1.3-1677ff) ![license](https://img.shields.io/badge/license-GPL--3.0-16a34a) ![os](https://img.shields.io/badge/Ubuntu%20%7C%20Debian-x86__64%20%7C%20arm64-6b7385)
+![version](https://img.shields.io/badge/version-2.1.4-1677ff) ![license](https://img.shields.io/badge/license-GPL--3.0-16a34a) ![os](https://img.shields.io/badge/Ubuntu%20%7C%20Debian-x86__64%20%7C%20arm64-6b7385)
 
 </div>
+
+### Install
+
+Log in to your VPS as `root` (Ubuntu 22.04+ or Debian 12 / 13) and run these 3 steps, one after the other:
+
+**1. Update the system**
+```bash
+apt update -y && apt upgrade -y
+```
+
+**2. Install curl**
+```bash
+apt install -y curl
+```
+
+**3. Install ReXUI**
+```bash
+curl -fsSL --http1.1 --retry 5 -o install.sh https://raw.githubusercontent.com/chaliraza777/ReXUI/main/install.sh && bash install.sh
+```
+At the end it prints the **panel link, login and the ports to open**. Save them. Running step 3 again later updates ReXUI and keeps users and settings.
+
+---
 
 ### Protocols
 
@@ -25,8 +47,14 @@
 
 ---
 
-## What's new in 2.1.3
+## What's new in 2.1.4
 
+- **Safer install:** if the download of the installer is cut off (a bad network moment), nothing runs at all. Before, half of the installer could run and stop at "Web panel". The new install command downloads the file first and tries again by itself
+- **443 mode (HAProxy) turns on the same way on every server:** the panel waits for Xray and SSL to be ready first, checks a few more times, and if it still fails it tries again by itself after 2, 5 and 15 minutes
+- **2 GB RAM servers also get a 2 GB swap file** at install (before: only 1 GB servers)
+- **Panel update** checks that the whole new version was downloaded before it runs it
+
+**From 2.1.3:**
 - **Fixed: SSH data usage and "last seen" were not counted on some servers.** The panel now also counts each SSH tunnel from the server's own connection list, and puts the SSH traffic rules back by itself if something removes them
 - **Lighter on CPU and RAM:** about half as many background programs, users read once instead of many times a minute, and no more reading every connection of the server to count sockets or find open ports
 
@@ -42,11 +70,12 @@
 
 **1. Get a VPS:** Ubuntu 22.04+ or Debian 12 / 13, x86_64 or arm64, KVM (WireGuard needs it), log in as `root`.
 
-**2. Install ReXUI** (one command, about 5–10 minutes on a new VPS):
+**2. Install ReXUI** (about 5–10 minutes on a new VPS):
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/chaliraza777/ReXUI/main/install.sh)
+apt update -y && apt upgrade -y
+apt install -y curl
+curl -fsSL --http1.1 --retry 5 -o install.sh https://raw.githubusercontent.com/chaliraza777/ReXUI/main/install.sh && bash install.sh
 ```
-No `curl` on the VPS? Run `apt update -y && apt install -y curl` first. On a new VPS the installer runs `apt update` and `apt upgrade` by itself.
 At the end it prints the **panel link, login and the ports to open**. Save them.
 
 **3. Open the ports** in your VPS provider's firewall: TCP `443 80 8880 2083 1194 110 3128 2052 2082 2086 2095` + the panel port, **UDP all ports** (`1-65535`: Hysteria2, WireGuard, DNS tunnels and UDP Custom), plus every inbound port you make later.

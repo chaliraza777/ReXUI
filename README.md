@@ -1,3 +1,5 @@
+<p align="center"><img src="assets/rexui-logo.png" alt="ReXUI" width="560"></p>
+
 <div align="center">
 
 <h1><b>ReXUI</b></h1>
@@ -6,7 +8,7 @@
 
 **One panel for SSH, V2Ray, OpenVPN, UDP Custom, WireGuard and DNS tunnels, with a one-file installer.<br>Everything on port 443 and 80.**
 
-![version](https://img.shields.io/badge/version-2.1.5-1677ff) ![license](https://img.shields.io/badge/license-GPL--3.0-16a34a) ![os](https://img.shields.io/badge/Ubuntu%20%7C%20Debian-x86__64%20%7C%20arm64-6b7385)
+![version](https://img.shields.io/badge/version-2.1.6-1677ff) ![license](https://img.shields.io/badge/license-GPL--3.0-16a34a) ![os](https://img.shields.io/badge/Ubuntu%20%7C%20Debian-x86__64%20%7C%20arm64-6b7385)
 
 </div>
 
@@ -47,8 +49,11 @@ At the end it prints the **panel link, login and the ports to open**. Save them.
 
 ---
 
-## What's new in 2.1.5
+## What's new in 2.1.6
 
+- **Kick one device:** disconnect just one IP of a user (V2Ray, SSH, OpenVPN, WireGuard), it is kept out for a minute and the user's other devices stay connected. Used by the ReXUI App (Online tab and user screen)
+
+**From 2.1.5:**
 - **Steadier connections (Trojan and all Xray users):** a panel restart or update no longer restarts Xray when nothing changed, quiet connections are kept open on mobile networks (keepalive, longer idle time), and a phone that moves from Wi-Fi to mobile data is no longer blocked by the device limit
 - **DNS servers in Settings:** Cloudflare 1.1.1.1 / 1.0.0.1 by default, or Google, Quad9, AdGuard (blocks ads), OpenDNS or your own. Used by the server, Xray, and the users' OpenVPN, WireGuard, DNS tunnel and JSON configs
 - **Mux in the JSON subscription:** many connections over one tunnel, faster and steadier (always on for DNS + V2Ray)

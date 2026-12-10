@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="400" viewBox="0 0 1200 400">
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4C8DFF"/><stop offset="1" stop-color="#8B5CF6"/></linearGradient>
+    <linearGradient id="t" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#4C8DFF"/><stop offset="1" stop-color="#8B5CF6"/></linearGradient>
+  </defs>
+  <rect width="1200" height="400" fill="#0B0F19"/>
+  <g transform="translate(70,70)">
+    <rect width="260" height="260" rx="66" fill="url(#g)"/>
+    <path d="M0,66a66,66 0 0 1 66,-66h128a66,66 0 0 1 66,66v34c-60,-28 -200,-28 -260,14z" fill="#FFFFFF" opacity="0.13"/>
+    <path d="M84,76 L176,184" stroke="#FFFFFF" stroke-width="30" stroke-linecap="round"/>
+    <path d="M176,76 L142,116 M118,144 L84,184" stroke="#FFFFFF" stroke-width="30" stroke-linecap="round"/>
+    <circle cx="208" cy="52" r="20" fill="#3FD18B" stroke="#0B0F19" stroke-width="7"/>
+  </g>
+  <text x="380" y="248" font-family="Inter, Roboto, DejaVu Sans, sans-serif" font-weight="800" font-size="150" fill="#E5E9F0" letter-spacing="-4">Re<tspan fill="url(#t)">X</tspan>UI</text>
+  <text x="386" y="306" font-family="Inter, Roboto, DejaVu Sans, sans-serif" font-weight="600" font-size="34" fill="#8B94A5" letter-spacing="10">SSH · XRAY · PANEL</text>
+</svg>

@@ -8,7 +8,7 @@
 
 **One panel for SSH, V2Ray, OpenVPN, UDP Custom, WireGuard and DNS tunnels, with a one-file installer.<br>Everything on port 443 and 80.**
 
-![version](https://img.shields.io/badge/version-2.1.6-1677ff) ![license](https://img.shields.io/badge/license-GPL--3.0-16a34a) ![os](https://img.shields.io/badge/Ubuntu%20%7C%20Debian-x86__64%20%7C%20arm64-6b7385)
+![version](https://img.shields.io/badge/version-2.1.7-1677ff) ![license](https://img.shields.io/badge/license-GPL--3.0-16a34a) ![os](https://img.shields.io/badge/Ubuntu%20%7C%20Debian-x86__64%20%7C%20arm64-6b7385)
 
 </div>
 
@@ -49,8 +49,12 @@ At the end it prints the **panel link, login and the ports to open**. Save them.
 
 ---
 
-## What's new in 2.1.6
+## What's new in 2.1.7
 
+- **Ban an IP from one user:** 1 hour, 24 hours, 7 days or always. Only that user's account is closed for the IP (V2Ray, SSH, OpenVPN, WireGuard); other users on the same IP (mobile networks share IPs) still connect. Banned IPs can be unbanned any time. Used by the ReXUI App
+- **New UUID / new subscription link** buttons in the ReXUI App use the panel's existing actions
+
+**From 2.1.6:**
 - **Kick one device:** disconnect just one IP of a user (V2Ray, SSH, OpenVPN, WireGuard), it is kept out for a minute and the user's other devices stay connected. Used by the ReXUI App (Online tab and user screen)
 
 **From 2.1.5:**

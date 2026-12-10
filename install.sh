@@ -1,5 +1,5 @@
 #!/bin/bash
-# ReXUI v2.1.6 installer
+# ReXUI v2.1.7 installer
 # Self-hosted SSH + Xray panel: SSH, SSL, SSH WebSocket (+TLS), UDPGW, Xray (VLESS XHTTP TLS / TCP TLS / Reality / XHTTP, Trojan), OpenVPN (TCP + HTTP proxy), Hysteria2 (UDP), WireGuard, DNS tunnel (dnstt) + V2Ray,
 # web panel with users, subscriptions, data and device limits, Telegram alerts, backups, 2FA, and a terminal menu.
 # Run as root on Ubuntu or Debian:  bash install.sh   (running it again updates ReXUI and keeps users and settings)
@@ -1287,6 +1287,7 @@ def uapi(a,d):
         elif a=='reset': u['up']=u['down']=0; usave(us)
         elif a=='kick': kick(n); return {'ok':1}
         elif a=='kickip': return kick_ip(n,d.get('ip'))
+        elif a=='banip': return ban_ip(n,d.get('ip'),d.get('hours',24))
         elif a=='del':
             rmuser(n); us=[x for x in us if x['name']!=n]; usave(us)
         else: raise Err('bad request')
@@ -2490,7 +2491,7 @@ def xray_apply(force=False,later=False):
             vs={'clients':[cli(u,x['proto']) for u in prm.get(x['id'],[])]}
             if x['proto']=='vless': vs['decryption']='none'
             ibs.append({'tag':'hp-%s'%x['id'],'listen':sk+',0666','port':0,'protocol':x['proto'],'settings':vs,'streamSettings':st,'sniffing':ib_sniff(x)})
-        obs=[{'protocol':'freedom','tag':'direct','streamSettings':{'sockopt':{'domainStrategy':'UseIPv4v6'}}},{'protocol':'blackhole','tag':'block'}]; rules=[]
+        obs=[{'protocol':'freedom','tag':'direct','streamSettings':{'sockopt':{'domainStrategy':'UseIPv4v6'}}},{'protocol':'blackhole','tag':'block'}]; rules=pbans_xray_rules()
         if s['btorrent']: rules.append({'type':'field','protocol':['bittorrent'],'outboundTag':'block'})
         if s['bads'] and geo_ok(): rules.append({'type':'field','domain':['geosite:category-ads-all'],'outboundTag':'block'})
         w=None
@@ -2644,6 +2645,7 @@ SPD={}; SPDT=[0]; LSEEN={}
 IPSEEN={}; XOFF=[None]; WIN=60; BANS={}; BANSET=[None]; BANT=120
 LRE=re.compile(r'from (?:tcp:|udp:)?\[?([0-9A-Fa-f.:]+?)\]?:\d+ accepted .*?email: (\S+)')
 def xlog_read():
+    PBNOW.clear(); PBNOW.update(pbans_now())
     try: sz=os.path.getsize(XLOG)
     except OSError: return
     if XOFF[0] is None or sz<XOFF[0]: XOFF[0]=sz if XOFF[0] is None else 0
@@ -2654,7 +2656,9 @@ def xlog_read():
         for l in data.decode('utf-8','replace').splitlines():
             m=LRE.search(l)
             if m:
-                ip,n=m[1],m[2]; e=IPSEEN.setdefault(n,{}).get(ip)
+                ip,n=m[1],m[2]
+                if n in PBNOW and ip in PBNOW[n]: continue
+                e=IPSEEN.setdefault(n,{}).get(ip)
                 IPSEEN[n][ip]=[e[0] if e else now,now]
     if sz>20<<20:
         try: open(XLOG,'w').close(); XOFF[0]=0
@@ -2668,6 +2672,81 @@ def xon(n): return time.time()-XACT.get(n,0)<XONW
 def xips_on(n): return xips(n) if xon(n) else []
 def xips(n):
     now=time.time(); return [{'ip':ip,'ago':int(now-v[1]),'ban':int(max(0,BANS.get(ip,0)-now)),'shared':shared(ip,n)} for ip,v in sorted(IPSEEN.get(n,{}).items(),key=lambda x:x[1][0])]
+# ---------- IP ban (admin): one IP may not use one user's account, for 1 h / 24 h / 7 days / always.
+# Only that user: other users from the same IP (mobile networks share IPs) still connect.
+# V2Ray: an Xray routing rule (user + source IP -> block). SSH / OpenVPN / WireGuard: sessions from that IP are closed.
+PBNOW={}; PBANF=T+'/pbans.json'; PBANS={}; PBL=threading.Lock(); PBK=[None]
+def pbans_load():
+    if PBANS: return PBANS
+    try:
+        o=json.loads(rd(PBANF) or '{}')
+        if isinstance(o,dict): PBANS.update({k:v for k,v in o.items() if isinstance(v,dict) and '|' in k})
+    except Exception: pass
+    return PBANS
+def pbans_save(): wjson(PBANF,PBANS,0o600)
+def pbans_now():
+    """{user: [ip, ...]} of bans in force (expired ones are dropped)."""
+    with PBL:
+        pbans_load(); now=time.time()
+        old=[k for k,v in PBANS.items() if v.get('until') and v['until']<=now]
+        for k in old: PBANS.pop(k,None)
+        if old: pbans_save()
+        out={}
+        for k in PBANS:
+            n,ip=k.split('|',1); out.setdefault(n,[]).append(ip)
+        return out
+def pbanned(n,ip): return ip in pbans_now().get(n,[])
+def pbans_xray_rules():
+    return [{'type':'field','user':[n],'source':sorted(ips),'outboundTag':'block'} for n,ips in sorted(pbans_now().items())]
+def pbans_enforce():
+    """Close SSH / OpenVPN / WireGuard sessions that come from a banned IP of that user; refresh Xray when a ban starts or ends."""
+    b=pbans_now()
+    gone=[n for n in b if n not in {u['name'] for u in uload_ro()}]
+    if gone:
+        with PBL:
+            for k in [k for k in PBANS if k.split('|',1)[0] in gone]: PBANS.pop(k,None)
+            pbans_save()
+        b=pbans_now()
+    key=json.dumps(b,sort_keys=True)
+    if key!=PBK[0]:
+        first=PBK[0] is None; PBK[0]=key
+        if not first: threading.Thread(target=xray_apply,daemon=True).start()
+    if not b: return
+    try: ssh_ips()
+    except Exception: pass
+    for n,ips in b.items():
+        for pid,pip in list(SPID.get(n,{}).items()):
+            if pip in ips: run('kill','-9',str(pid))
+        for c in OVON.get(n,[]):
+            if c.get('ip') in ips: ov_kill(n,c['cid'],c['inst'])
+        w=WGON.get(n)
+        if w and w.get('ip') in ips: wg_kick(n)
+        for ip in ips: IPSEEN.get(n,{}).pop(ip,None)
+def ban_ip(n,ip,hours):
+    import ipaddress
+    ip=str(ip or '').strip()
+    try: a=ipaddress.ip_address(ip)
+    except ValueError: raise Err('Bad IP address')
+    if not a.is_global: raise Err('This is a local address, it cannot be banned')
+    try: hours=int(hours)
+    except (TypeError,ValueError): raise Err('Bad time')
+    if hours not in (0,1,24,168): raise Err('Bad time')
+    now=int(time.time())
+    with PBL:
+        pbans_load(); PBANS[n+'|'+ip]={'user':n,'ip':ip,'t':now,'until':now+hours*3600 if hours else 0}; pbans_save()
+    pbans_enforce()   # closes SSH / OpenVPN / WireGuard from that IP now; Xray blocks it by rule (no firewall ban, other users on the IP are fine)
+    return {'ok':1,'until':now+hours*3600 if hours else 0}
+def unban_ip(n,ip):
+    k=str(n or '')+'|'+str(ip or '').strip()
+    with PBL:
+        pbans_load()
+        if k not in PBANS: raise Err('This IP is not banned for this user')
+        PBANS.pop(k,None); pbans_save()
+    pbans_enforce(); return {'ok':1}
+def bans_list(d=None):
+    pbans_now(); now=int(time.time()); n=str((d or {}).get('name') or '')
+    with PBL: L=[dict(v,left=(v['until']-now) if v.get('until') else 0) for v in PBANS.values() if not n or v.get('user')==n]
+    return {'ok':1,'bans':sorted(L,key=lambda x:-x.get('t',0))}
 def bans_apply(force=False):
     now=time.time()
     for ip in [ip for ip,t in BANS.items() if t<=now or ip.startswith('127.') or ip=='::1']: BANS.pop(ip)
@@ -2734,6 +2813,8 @@ def devices():
             if ip.startswith('127.'):
                 if DBLK.get(ip,0)<now: DBLK[ip]=now+BANT; log('device limit: blocked a DNS device of',n)
             elif BANS.get(ip,0)<now and not shared(ip,n): BANS[ip]=now+BANT; log('device limit: blocked',ip,'for',n)
+    try: pbans_enforce()
+    except Exception as e: log('ip ban:',repr(e))
     bans_apply(); dblk_write()
     try: ov_devices(uload_ro())
     except Exception as e: log('openvpn devices:',repr(e))
@@ -5186,10 +5267,12 @@ def act_desc(r,d,res):
     if r.startswith('/api/user/'):
         a=r[10:]
         if a=='kickip': return 'Disconnected %s from %s'%(n,str(d.get('ip',''))[:45])
+        if a=='banip': return 'Banned %s from user %s %s'%(str(d.get('ip',''))[:45],n,{'0':'for always','1':'for 1 hour','24':'for 24 hours','168':'for 7 days'}.get(str(d.get('hours',24)),''))
         if a=='toggle':
             u=next((x for x in uload() if x['name']==n),None)
             return 'Enabled user '+n if u and u.get('en',True) else 'Disabled user '+n+(' ('+str(d.get('reason'))[:60]+')' if d.get('reason') else '')
         return {'newsub':'Made a new subscription link for %s','newuuid':'Made a new UUID for %s','newwg':'Made new WireGuard keys for %s','newcert':'Made a new OpenVPN certificate for %s','add':'Added user %s','edit':'Edited user %s','reset':'Reset data usage of %s','kick':'Disconnected %s','del':'Deleted user %s'}.get(a,'%s')%n if a not in ('detail','rename') else ('Renamed user %s to %s'%(n,str(d.get('new',''))[:32]) if a=='rename' else None)
+    if r=='/api/unban': return 'Unbanned %s for %s'%(str(d.get('ip',''))[:45],str(d.get('name',''))[:32])
     if r=='/api/bulk':
         a=d.get('action'); w={'days':'added %s days'%d.get('days'),'reset':'reset data usage','disable':'disabled','enable':'enabled','delete':'deleted','dev':'set device limit %s for'%d.get('dev')}.get(a,a)
         nm=d.get('names') if isinstance(d.get('names'),list) else None
@@ -5790,7 +5873,7 @@ def rdefault(d):
     s=sload(); s['rsni']=h; wjson(SETF,s,0o600); xray_apply(); return {'ok':1}
 
 # ---------- ReXUI new version check (GitHub, every 6 hours) ----------
-RXVER='2.1.6'; RXURL=os.environ.get('REXUI_UPURL','https://raw.githubusercontent.com/chaliraza777/ReXUI/main/install.sh'); RXUPF=T+'/rxup.json'; RXUP={'latest':'','t':0}
+RXVER='2.1.7'; RXURL=os.environ.get('REXUI_UPURL','https://raw.githubusercontent.com/chaliraza777/ReXUI/main/install.sh'); RXUPF=T+'/rxup.json'; RXUP={'latest':'','t':0}
 def vtup(v): return tuple(int(x) for x in re.findall(r'\d+',v)[:3])
 def rx_check(manual=False):
     import urllib.request
@@ -6194,7 +6277,7 @@ class Hd(BaseHTTPRequestHandler):
            '/api/bulk':lambda:bulk(d),'/api/automation':lambda:automation_save(d),'/api/tg-test':lambda:tg_test(d),'/api/tg-chat':lambda:tg_findchat(d),
            '/api/trial':lambda:trial_new(d),'/api/csv-import':lambda:csv_import(d),'/api/appearance':lambda:appearance_save(d),
            '/api/logs':lambda:logs(self.tok()),'/api/session-kill':lambda:session_kill(self.tok(),d),'/api/tg-backup':tg_backup_now,
-           '/api/fsite':lambda:fsite_save(d),'/api/rfind':lambda:rfind(d),'/api/rscan':lambda:rscan(d),'/api/geo':geo_view,'/api/rwatch':lambda:rw_api(d),'/api/rtargets':lambda:rtargets(d),'/api/jsub-set':lambda:jsub_set(d),'/api/rdefault':lambda:rdefault(d),'/api/xcheck':xcheck,'/api/xupdate':lambda:xup_bg(bool(d.get('force'))),
+           '/api/fsite':lambda:fsite_save(d),'/api/rfind':lambda:rfind(d),'/api/rscan':lambda:rscan(d),'/api/geo':geo_view,'/api/bans':lambda:bans_list(d),'/api/unban':lambda:unban_ip(d.get('name'),d.get('ip')),'/api/rwatch':lambda:rw_api(d),'/api/rtargets':lambda:rtargets(d),'/api/jsub-set':lambda:jsub_set(d),'/api/rdefault':lambda:rdefault(d),'/api/xcheck':xcheck,'/api/xupdate':lambda:xup_bg(bool(d.get('force'))),
            '/api/xauto':lambda:xauto_save(d),'/api/ddns':lambda:ddns_save(d),'/api/panel-path':lambda:panel_path(d),'/api/logview':lambda:logview(d),
            '/api/maint':maint_info,'/api/cleanup':cleanup,'/api/swap':lambda:swap_set(d),'/api/autoclean':lambda:autoclean_save(d),
            '/api/speedtest':speedtest,'/api/reboot':lambda:reboot_save(d),'/api/subpage':lambda:subpage_save(d),'/api/ovpn-set':lambda:ov_set(d),'/api/dns-set':lambda:dns_set(d),'/api/hy-set':lambda:hy_set(d),'/api/cdn-set':lambda:cdn_set(d),'/api/perf-set':lambda:perf_set(d),
@@ -6735,15 +6818,15 @@ a.btn{text-decoration:none;color:var(--t)}a.btn.pri{color:#fff}
 <label for="lp">Password</label><div class="fi"><span data-i="lock"></span><input id="lp" type="password" autocomplete="current-password"><button type="button" class="ib" id="lpe" aria-label="Show password"></button></div>
 <div id="lcw" hidden><label for="lc">6-digit code from your authenticator app</label><div class="fi"><span data-i="shield"></span><input id="lc" inputmode="numeric" autocomplete="one-time-code" maxlength="6"></div></div>
 <div id="capw" hidden><label for="lcap">Type the letters from the picture</label><div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><img id="capi" alt="Security check picture" width="200" height="64" style="border-radius:8px;max-width:100%"><button type="button" class="ib" id="capr" aria-label="Show a new picture"></button></div><div class="fi"><span data-i="shield"></span><input id="lcap" autocapitalize="characters" autocomplete="off" spellcheck="false" maxlength="8"></div></div>
-<div class="err" id="le" role="alert"></div><button class="btn pri lbtn">Log in</button><p class="lft">Protected panel · ReXUI v2.1.6</p></form></div>
-<div id="app" hidden><aside><div class="brand"><b class="logo blogo" aria-label="ReXUI"><span>Re</span><i>X</i><span>UI</span></b><button class="ib sxb" aria-label="Search" title="Search (/)" style="margin-left:auto"></button><button class="ib lgb" aria-label="Language" title="Language"></button><button class="ib thb" id="th" aria-label="Switch theme"></button></div><nav id="nav"></nav><button type="button" class="gdl upl" id="sbup" data-rxk></button><a class="gdl spl" href="#" data-sp="1">⚡ Speed test</a><a class="gdl" href="#" data-gd="1">How to set up your server</a><a class="pwr" href="https://github.com/chaliraza777/ReXUI" target="_blank" rel="noopener">Powered by <b>ReXUI</b> v2.1.6</a></aside>
-<main><div id="mt"><b class="logo blogo" aria-label="ReXUI"><span>Re</span><i>X</i><span>UI</span></b><button class="ib sxb" aria-label="Search"></button><button class="ib lgb" aria-label="Language" title="Language"></button><button class="ib thb" aria-label="Switch theme"></button><button class="ib" id="lo2" aria-label="Log out"></button></div><div id="cbn"></div><div class="hdr"><span class="chip" id="xs"></span><span class="ver">ReXUI v2.1.6</span><small class="m" id="upd" style="margin-left:auto"></small></div><div id="pg"></div><a class="gdl gdm spl" href="#" data-sp="1">⚡ Speed test</a><a class="gdl gdm" href="#" data-gd="1">How to set up your server</a><a class="pwm" href="https://github.com/chaliraza777/ReXUI" target="_blank" rel="noopener">Powered by ReXUI v2.1.6</a></main><nav id="bn" aria-label="Main"></nav></div>
+<div class="err" id="le" role="alert"></div><button class="btn pri lbtn">Log in</button><p class="lft">Protected panel · ReXUI v2.1.7</p></form></div>
+<div id="app" hidden><aside><div class="brand"><b class="logo blogo" aria-label="ReXUI"><span>Re</span><i>X</i><span>UI</span></b><button class="ib sxb" aria-label="Search" title="Search (/)" style="margin-left:auto"></button><button class="ib lgb" aria-label="Language" title="Language"></button><button class="ib thb" id="th" aria-label="Switch theme"></button></div><nav id="nav"></nav><button type="button" class="gdl upl" id="sbup" data-rxk></button><a class="gdl spl" href="#" data-sp="1">⚡ Speed test</a><a class="gdl" href="#" data-gd="1">How to set up your server</a><a class="pwr" href="https://github.com/chaliraza777/ReXUI" target="_blank" rel="noopener">Powered by <b>ReXUI</b> v2.1.7</a></aside>
+<main><div id="mt"><b class="logo blogo" aria-label="ReXUI"><span>Re</span><i>X</i><span>UI</span></b><button class="ib sxb" aria-label="Search"></button><button class="ib lgb" aria-label="Language" title="Language"></button><button class="ib thb" aria-label="Switch theme"></button><button class="ib" id="lo2" aria-label="Log out"></button></div><div id="cbn"></div><div class="hdr"><span class="chip" id="xs"></span><span class="ver">ReXUI v2.1.7</span><small class="m" id="upd" style="margin-left:auto"></small></div><div id="pg"></div><a class="gdl gdm spl" href="#" data-sp="1">⚡ Speed test</a><a class="gdl gdm" href="#" data-gd="1">How to set up your server</a><a class="pwm" href="https://github.com/chaliraza777/ReXUI" target="_blank" rel="noopener">Powered by ReXUI v2.1.7</a></main><nav id="bn" aria-label="Main"></nav></div>
 <div id="dt" hidden><div class="dts"><div class="dnth"><b>User details</b><button class="btn sm" id="dx" aria-label="Close">Close</button></div><div id="dtb"></div></div></div>
 <div id="md" hidden><form class="card" id="mf"></form></div>
 <div id="sxo" hidden><div class="sxp" role="dialog" aria-label="Search"><div class="fi"><span data-i="search"></span><input id="sxi" placeholder="Search users, settings, tools..." autocomplete="off" spellcheck="false" aria-label="Search"><button type="button" class="btn sm" id="sxx">Esc</button></div><div id="sxr" role="listbox"></div></div></div>
 <div id="shm" hidden><div class="card shc" role="dialog" aria-label="Share account"><div class="ct"><b>Share account</b><button class="btn sm" id="shx">Close</button></div><img id="shi" alt="Account card with QR code"><div class="mr"><button type="button" class="btn" id="shc">Copy text</button><button type="button" class="btn" id="shd">Download</button><button type="button" class="btn pri" id="shs">Share</button></div></div></div>
 <div id="qrm" hidden><div class="card qrc"><div class="ct"><b id="qrt"></b><button class="btn sm" id="qrx">Close</button></div><div id="qrs"></div><p class="note" id="qrn" style="margin-top:10px;text-align:center">Scan with v2rayNG, NekoBox or Hiddify</p></div></div>
-<script src="/i18n.js?v=2.1.6"></script>
+<script src="/i18n.js?v=2.1.7"></script>
 <script src="/qr.js"></script>
 <script>
 const ls=(k,v)=>{try{if(v===undefined)return localStorage.getItem(k);localStorage.setItem(k,v)}catch(e){return null}};
@@ -7939,7 +8022,7 @@ details summary{cursor:pointer;font-weight:600;padding:4px 0}details[open] summa
 </style><style id="acs"></style></head><body>
 <div class="w" id="app"></div><p style="text-align:center;margin:0 0 8px"><button type="button" class="btn" id="lgu" data-nt style="font-size:13px">🌐 <span id="lgn"></span></button></p><p style="text-align:center;font-size:12px;color:var(--m);margin:0 0 30px">Powered by <a href="https://github.com/chaliraza777/ReXUI" target="_blank" rel="noopener" style="color:var(--m)">ReXUI</a></p>
 <div id="qrm" hidden><div class="card"><div class="cbh"><b id="qrt"></b><button class="btn" id="qrx">Close</button></div><div class="qr" id="qrs"></div></div></div>
-<script src="/i18n.js?v=2.1.6"></script>
+<script src="/i18n.js?v=2.1.7"></script>
 <script src="/qr.js"></script>
 <script>
 const U=__DATA__;
@@ -8436,7 +8519,7 @@ hr(){ echo -e "${D}  ───────────────────�
 info(){
   . $CF; local U H
   U=$(url)
-  echo -e "${W}  ReXUI v2.1.6 · Current Settings${N}"; hr
+  echo -e "${W}  ReXUI v2.1.7 · Current Settings${N}"; hr
   kv "Panel user" "$(python3 $PY user) ${D}(hash only, option 4 sets a new one)${N}"
   kv "Panel port" "$PANEL_PORT"
   kv "Web path" "/$WEB_PATH/"
@@ -8750,7 +8833,7 @@ ms(){ echo -e "${B}├───────────────────�
 while true; do
   clear
   echo -e "${B}╔══════════════════════════════════════════════════╗${N}"
-  printf "${B}║${N}  ${W}%-30s${N}${D}%18s${N}${B}║${N}\n" "ReXUI Panel Management Script" "v2.1.6 "
+  printf "${B}║${N}  ${W}%-30s${N}${D}%18s${N}${B}║${N}\n" "ReXUI Panel Management Script" "v2.1.7 "
   echo -e "${B}╚══════════════════════════════════════════════════╝${N}"
   echo -e "${B}┌──────────────────────────────────────────────────┐${N}"
   mi 0 "Exit Script"; ms

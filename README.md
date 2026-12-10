@@ -8,7 +8,7 @@
 
 **One panel for SSH, V2Ray, OpenVPN, UDP Custom, WireGuard and DNS tunnels, with a one-file installer.<br>Everything on port 443 and 80.**
 
-![version](https://img.shields.io/badge/version-2.1.10-1677ff) ![license](https://img.shields.io/badge/license-GPL--3.0-16a34a) ![os](https://img.shields.io/badge/Ubuntu%20%7C%20Debian-x86__64%20%7C%20arm64-6b7385)
+![version](https://img.shields.io/badge/version-2.1.11-1677ff) ![license](https://img.shields.io/badge/license-GPL--3.0-16a34a) ![os](https://img.shields.io/badge/Ubuntu%20%7C%20Debian-x86__64%20%7C%20arm64-6b7385)
 
 </div>
 
@@ -49,9 +49,9 @@ At the end it prints the **panel link, login and the ports to open**. Save them.
 
 ---
 
-## What's new in 2.1.10
+## What's new in 2.1.11
 
-- **SSH Banner:** the rainbow name is now big in HTTP Custom / HTTP Injector, and your own link (Telegram, WhatsApp or a site) can be shown right under it. The open source line and the GitHub link always stay
+- **SSH Banner:** the rainbow name is now big in HTTP Custom / HTTP Injector, your own link (Telegram, WhatsApp or a site) can be shown right under it, and the banner shows only your name, link and message
 
 **From 2.1.9:**
 

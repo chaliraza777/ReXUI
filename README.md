@@ -6,7 +6,7 @@
 
 **One panel for SSH, V2Ray, OpenVPN, UDP Custom, WireGuard and DNS tunnels, with a one-file installer.<br>Everything on port 443 and 80.**
 
-![version](https://img.shields.io/badge/version-2.1.4-1677ff) ![license](https://img.shields.io/badge/license-GPL--3.0-16a34a) ![os](https://img.shields.io/badge/Ubuntu%20%7C%20Debian-x86__64%20%7C%20arm64-6b7385)
+![version](https://img.shields.io/badge/version-2.1.5-1677ff) ![license](https://img.shields.io/badge/license-GPL--3.0-16a34a) ![os](https://img.shields.io/badge/Ubuntu%20%7C%20Debian-x86__64%20%7C%20arm64-6b7385)
 
 </div>
 
@@ -47,8 +47,15 @@ At the end it prints the **panel link, login and the ports to open**. Save them.
 
 ---
 
-## What's new in 2.1.4
+## What's new in 2.1.5
 
+- **Steadier connections (Trojan and all Xray users):** a panel restart or update no longer restarts Xray when nothing changed, quiet connections are kept open on mobile networks (keepalive, longer idle time), and a phone that moves from Wi-Fi to mobile data is no longer blocked by the device limit
+- **DNS servers in Settings:** Cloudflare 1.1.1.1 / 1.0.0.1 by default, or Google, Quad9, AdGuard (blocks ads), OpenDNS or your own. Used by the server, Xray, and the users' OpenVPN, WireGuard, DNS tunnel and JSON configs
+- **Mux in the JSON subscription:** many connections over one tunnel, faster and steadier (always on for DNS + V2Ray)
+- **The panel always opens on Overview** after login
+- **Security:** stricter browser protection headers
+
+**From 2.1.4:**
 - **Safer install:** if the download of the installer is cut off (a bad network moment), nothing runs at all. Before, half of the installer could run and stop at "Web panel". The new install command downloads the file first and tries again by itself
 - **443 mode (HAProxy) turns on the same way on every server:** the panel waits for Xray and SSL to be ready first, checks a few more times, and if it still fails it tries again by itself after 2, 5 and 15 minutes
 - **2 GB RAM servers also get a 2 GB swap file** at install (before: only 1 GB servers)

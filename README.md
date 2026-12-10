@@ -8,7 +8,7 @@
 
 **One panel for SSH, V2Ray, OpenVPN, UDP Custom, WireGuard and DNS tunnels, with a one-file installer.<br>Everything on port 443 and 80.**
 
-![version](https://img.shields.io/badge/version-2.1.8-1677ff) ![license](https://img.shields.io/badge/license-GPL--3.0-16a34a) ![os](https://img.shields.io/badge/Ubuntu%20%7C%20Debian-x86__64%20%7C%20arm64-6b7385)
+![version](https://img.shields.io/badge/version-2.1.9-1677ff) ![license](https://img.shields.io/badge/license-GPL--3.0-16a34a) ![os](https://img.shields.io/badge/Ubuntu%20%7C%20Debian-x86__64%20%7C%20arm64-6b7385)
 
 </div>
 
@@ -49,7 +49,11 @@ At the end it prints the **panel link, login and the ports to open**. Save them.
 
 ---
 
-## What's new in 2.1.8
+## What's new in 2.1.9
+
+- **V2Ray traffic by protocol in 443 mode:** XHTTP, TCP TLS, Trojan and WS on 443 / 80 (and inbounds with their own path) are now counted per protocol in Stats and in the ReXUI App daily report
+
+**From 2.1.8:**
 
 - **Smoother V2Ray and live video:** a speed limit on some users no longer slows everyone else (users without a limit keep the fair queue), sniffing is used only for routing (apps stay on the video server they picked), and banning or unbanning an IP no longer restarts Xray
 - **443 mode:** keepalive on long connections, so mobile networks do not close quiet streams

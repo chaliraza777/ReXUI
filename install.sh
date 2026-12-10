@@ -1,5 +1,5 @@
 #!/bin/bash
-# ReXUI v2.1.7 installer
+# ReXUI v2.1.8 installer
 # Self-hosted SSH + Xray panel: SSH, SSL, SSH WebSocket (+TLS), UDPGW, Xray (VLESS XHTTP TLS / TCP TLS / Reality / XHTTP, Trojan), OpenVPN (TCP + HTTP proxy), Hysteria2 (UDP), WireGuard, DNS tunnel (dnstt) + V2Ray,
 # web panel with users, subscriptions, data and device limits, Telegram alerts, backups, 2FA, and a terminal menu.
 # Run as root on Ubuntu or Debian:  bash install.sh   (running it again updates ReXUI and keeps users and settings)
@@ -1703,7 +1703,10 @@ def ib_sniff(x):
     v=x.get('sniff') or {}
     if not v.get('on',True): return {'enabled':False}
     d=[i for i in (v.get('dest') or ['http','tls']) if i in SNIFFS] or ['http','tls']
-    return dict({'enabled':True,'destOverride':d},**({'routeOnly':True} if v.get('ro') else {}))
+    # routeOnly: the name is used for routing (WARP, ad block) but the connection goes to the IP the app asked for.
+    # Without it Xray looks the name up again on the server, which can pick another CDN server (live video stalls).
+    # Only FakeDNS needs the name as the real destination.
+    return {'enabled':True,'destOverride':d,'routeOnly':'fakedns' not in d}
 def ib_kind(x):
     st=ib_stream(x); st.pop('realitySettings',None)
     return (x['proto'],x['sec'],(x.get('target') or x['sni']) if x['sec']=='reality' else '',json.dumps(st,sort_keys=True),ib_vision(x),json.dumps(ib_sniff(x),sort_keys=True),
@@ -2342,6 +2345,7 @@ XLOCK=threading.Lock(); XHASH=['']; XBAD=['','']; XACT={}; XCUR=[None,'']
 def xskel(cfg):
     c=json.loads(json.dumps(cfg))
     for i in c['inbounds']: i.get('settings',{}).pop('clients',None)
+    c.get('routing',{}).pop('rules',None)   # rules are changed live (xray api adrules)
     return json.dumps(c,sort_keys=True)
 def xclients(cfg):
     return {i['tag']:{x['email']:json.dumps(x,sort_keys=True) for x in i.get('settings',{}).get('clients',[])} for i in cfg['inbounds']}
@@ -2356,6 +2360,18 @@ def xray_live(old,new,ch):
         r=[e for e in o if e not in n or o[e]!=n[e]]; a=[e for e in n if e not in o or o[e]!=n[e]]
         if r: rm[t]=r
         if a: add[t]=a
+    rules=new.get('routing',{}).get('rules',[])
+    if rules!=old.get('routing',{}).get('rules',[]):
+        if 'RoutingService' not in old.get('api',{}).get('services',[]): return False
+        f=XD+'/live-rules.json'
+        with open(f,'w') as fh: json.dump({'routing':{'domainStrategy':new['routing'].get('domainStrategy','AsIs'),'rules':rules}},fh)
+        os.chmod(f,0o600)
+        try: out=run(XBIN,'api','adrules','-s',XAPI,f,t=30)
+        finally:
+            try: os.remove(f)
+            except OSError: pass
+        if out.returncode: log('xray live rules failed:',(out.stdout+out.stderr).strip()[-200:]); return False
+        log('xray routing rules updated live:',len(rules))
     if not rm and not add: return True
     for t,es in rm.items():
         for i in range(0,len(es),200):
@@ -2425,7 +2441,7 @@ def xray_apply(force=False,later=False):
             c.update(email=u['name'],level=0)
             if flow: c['flow']='xtls-rprx-vision'
             return c
-        sn={'enabled':True,'destOverride':['http','tls']}; fs=s['fsite']!='off'
+        sn={'enabled':True,'destOverride':['http','tls'],'routeOnly':True}; fs=s['fsite']!='off'
         ibs=[]; hs={'xhttp':{},'vless':{},'trojan':{},'ws':{}}; grp={}; rl=None; rx={}; prm={}
         for x in ib_load():
             if not ib_ok(x): continue
@@ -2507,7 +2523,7 @@ def xray_apply(force=False,later=False):
                 dm=[x for x in ws if not x.startswith('geoip:')]; ip=[x for x in ws if x.startswith('geoip:')]
                 if dm: rules.append({'type':'field','domain':dm,'outboundTag':'warp'})
                 if ip: rules.append({'type':'field','ip':ip,'outboundTag':'warp'})
-        cfg={'log':{'loglevel':'warning','access':XLOG},'api':{'tag':'api','listen':XAPI,'services':['StatsService','HandlerService']},'stats':{},
+        cfg={'log':{'loglevel':'warning','access':XLOG},'api':{'tag':'api','listen':XAPI,'services':['StatsService','HandlerService','RoutingService']},'stats':{},
              'policy':{'levels':{'0':{'statsUserUplink':True,'statsUserDownlink':True,'handshake':8,'connIdle':300,'uplinkOnly':2,'downlinkOnly':5}},'system':{'statsInboundUplink':True,'statsInboundDownlink':True}},
              'dns':{'servers':rdns(s)+['localhost'],'queryStrategy':'UseIP','disableCache':False},
              'inbounds':ibs,'outbounds':obs,'routing':{'domainStrategy':'AsIs','rules':rules}}
@@ -2708,9 +2724,8 @@ def pbans_enforce():
             pbans_save()
         b=pbans_now()
     key=json.dumps(b,sort_keys=True)
-    if key!=PBK[0]:
-        first=PBK[0] is None; PBK[0]=key
-        if not first: threading.Thread(target=xray_apply,daemon=True).start()
+    if key!=PBK[0]:   # xray_apply does nothing when the rules are already in place (also right after a panel start)
+        PBK[0]=key; threading.Thread(target=xray_apply,daemon=True).start()
     if not b: return
     try: ssh_ips()
     except Exception: pass
@@ -3368,9 +3383,13 @@ def spd_list():
     t=today(); L=[u for u in uload() if int(u.get('slim',0) or 0)>0 and slim_ok(u) and ustate(u,t)=='active']
     return [(i+1,u,int(u['slim'])) for i,u in enumerate(sorted(L,key=lambda x:x['name'])[:8000])]
 def spd_tc(devs,L):
-    b=[]
+    b=[]; dq='fq' if rd('/proc/sys/net/core/default_qdisc').strip()=='fq' else 'fq_codel'
     for d in devs:
-        b.append('qdisc add dev %s root handle 1: htb default 0 r2q 100'%d)
+        # traffic of users without a limit (and the server's own) goes to class 1:1 with fq: BBR pacing and fair
+        # sharing stay as without the limit (HTB "default 0" sent it to a plain FIFO: bufferbloat, video stalls)
+        b+=['qdisc add dev %s root handle 1: htb default 1 r2q 100'%d,
+            'class add dev %s parent 1: classid 1:1 htb rate 10gbit ceil 10gbit quantum 60000'%d,
+            'qdisc add dev %s parent 1:1 handle 2: %s'%(d,dq)]
         for n,u,r in L:
             bu=max(96*1024,r*125000//8)   # bytes: room for big (GSO) packets
             for up in (0,1):
@@ -3995,12 +4014,33 @@ def cdn_info():
 
 # ---------- Performance modes ----------
 PERFF='/etc/sysctl.d/99-zz-rexui-perf.conf'
-PERF={'latency':{'net.ipv4.tcp_notsent_lowat':'16384','net.ipv4.tcp_slow_start_after_idle':'0','net.ipv4.tcp_fastopen':'3',
-                 'net.ipv4.tcp_rmem':'4096 87380 8388608','net.ipv4.tcp_wmem':'4096 65536 8388608','net.core.netdev_budget':'300'},
-      'balanced':{'net.ipv4.tcp_notsent_lowat':'131072','net.ipv4.tcp_slow_start_after_idle':'0','net.ipv4.tcp_fastopen':'3',
-                  'net.ipv4.tcp_rmem':'4096 87380 33554432','net.ipv4.tcp_wmem':'4096 65536 33554432','net.core.netdev_budget':'300'},
-      'throughput':{'net.ipv4.tcp_notsent_lowat':'4294967295','net.ipv4.tcp_slow_start_after_idle':'0','net.ipv4.tcp_fastopen':'3',
-                    'net.ipv4.tcp_rmem':'4096 131072 67108864','net.ipv4.tcp_wmem':'4096 131072 67108864','net.core.netdev_budget':'600'}}
+# common to every mode: room for many users (ports, queues, backlog) and quick cleanup of closed connections
+PERFC={'net.core.netdev_max_backlog':'16384','net.core.somaxconn':'65535','net.ipv4.tcp_max_syn_backlog':'8192',
+       'net.ipv4.tcp_tw_reuse':'1','net.ipv4.tcp_fin_timeout':'15',
+       'net.ipv4.tcp_mtu_probing':'1','net.ipv4.tcp_slow_start_after_idle':'0','net.ipv4.tcp_fastopen':'3',
+       'net.ipv4.tcp_keepalive_time':'300','net.ipv4.tcp_keepalive_intvl':'30','net.ipv4.tcp_keepalive_probes':'5'}
+PERF={'latency':dict(PERFC,**{'net.ipv4.tcp_notsent_lowat':'16384','net.ipv4.tcp_rmem':'4096 87380 8388608','net.ipv4.tcp_wmem':'4096 65536 8388608',
+                 'net.core.rmem_max':'8388608','net.core.wmem_max':'8388608','net.core.netdev_budget':'300'}),
+      'balanced':dict(PERFC,**{'net.ipv4.tcp_notsent_lowat':'65536','net.ipv4.tcp_rmem':'4096 131072 33554432','net.ipv4.tcp_wmem':'4096 65536 33554432',
+                  'net.core.rmem_max':'33554432','net.core.wmem_max':'33554432','net.core.netdev_budget':'600'}),
+      'throughput':dict(PERFC,**{'net.ipv4.tcp_notsent_lowat':'262144','net.ipv4.tcp_rmem':'4096 131072 67108864','net.ipv4.tcp_wmem':'4096 131072 67108864',
+                    'net.core.rmem_max':'67108864','net.core.wmem_max':'67108864','net.core.netdev_budget':'600'})}
+def perf_ct():
+    """Connection tracking: a full table drops new packets ("nf_conntrack: table full"), which looks like packet loss
+    on busy servers. Raise the limit by RAM (never lower it) and forget idle TCP entries after 2 h instead of 5 days."""
+    d='/proc/sys/net/netfilter/'
+    def put(f,v):
+        with open(f,'w') as fh: fh.write(v)
+    if not os.path.exists(d+'nf_conntrack_max'): return
+    try:
+        mb=int(re.search(r'MemTotal:\s+(\d+)',rd('/proc/meminfo'))[1])//1024
+        want=max(65536,min(1048576,mb*256)); cur=int(rd(d+'nf_conntrack_max').strip() or 0)
+        if want>cur: put(d+'nf_conntrack_max',str(want))
+        hs='/sys/module/nf_conntrack/parameters/hashsize'
+        if os.path.exists(hs) and int(rd(hs).strip() or 0)<want//4: put(hs,str(want//4))
+        t=d+'nf_conntrack_tcp_timeout_established'
+        if os.path.exists(t) and int(rd(t).strip() or 0)>7200: put(t,'7200')
+    except Exception as e: log('conntrack:',repr(e))
 def perf_apply(mode=None):
     mode=mode or sload().get('perf','balanced')
     if mode not in PERF: mode='balanced'
@@ -4008,6 +4048,7 @@ def perf_apply(mode=None):
     try:
         if wtext(PERFF,txt,0o644): run('sysctl','-q','-p',PERFF)
     except OSError as e: log('performance mode:',e)
+    perf_ct()
     return mode
 def perf_set(d):
     m=str(d.get('perf',''))
@@ -4501,9 +4542,9 @@ def h_xinbounds(s,cx,cl,tj,cw=()):
     so={'acceptProxyProtocol':True}; sw=dict(so,trustedXForwardedFor=['X-Forwarded-For'])   # WS / XHTTP may come through Cloudflare
     def lst(k): return HSOCK[k]+',0666'
     ibs=[{'tag':'h-xhttp','listen':lst('xhttp'),'port':0,'protocol':'vless','settings':{'clients':cx,'decryption':'none'},
-          'streamSettings':{'network':'xhttp','security':'none','xhttpSettings':{'path':s['path'],'mode':'auto'},'sockopt':sw},'sniffing':{'enabled':True,'destOverride':['http','tls']}},
+          'streamSettings':{'network':'xhttp','security':'none','xhttpSettings':{'path':s['path'],'mode':'auto'},'sockopt':sw},'sniffing':{'enabled':True,'destOverride':['http','tls'],'routeOnly':True}},
          {'tag':'h-vless','listen':lst('vless'),'port':0,'protocol':'vless','settings':{'clients':cl,'decryption':'none'},
-          'streamSettings':{'network':'tcp','security':'none','sockopt':so},'sniffing':{'enabled':True,'destOverride':['http','tls']}},
+          'streamSettings':{'network':'tcp','security':'none','sockopt':so},'sniffing':{'enabled':True,'destOverride':['http','tls'],'routeOnly':True}},
          {'tag':'h-trojan','listen':lst('trojan'),'port':0,'protocol':'trojan','settings':{'clients':tj},
           'streamSettings':{'network':'tcp','security':'none','sockopt':so},'sniffing':{'enabled':True,'destOverride':['http','tls']}}]
     if cw: ibs.append({'tag':'h-ws','listen':lst('ws'),'port':0,'protocol':'vless','settings':{'clients':list(cw),'decryption':'none'},
@@ -4523,6 +4564,13 @@ def h_extra():
     used|={x.get('port') for x in ib_load()}
     L=ss_listeners()
     return [p for p in HXTRA if p not in used and L.get(('tcp',p),'haproxy')=='haproxy']
+HVER=[None]
+def h_ver():
+    """HAProxy version as (major, minor); (0, 0) when unknown."""
+    if HVER[0] is None:
+        m=re.search(r'version (\d+)\.(\d+)',run('haproxy','-v').stdout or '')
+        HVER[0]=(int(m[1]),int(m[2])) if m else (0,0)
+    return HVER[0]
 def h_cfg():
     s=sload(); fs=s['fsite']!='off'
     v6=os.path.exists('/proc/net/if_inet6') and rd('/proc/sys/net/ipv6/conf/all/disable_ipv6').strip()!='1'
@@ -4535,7 +4583,8 @@ def h_cfg():
     L=['# Made by the ReXUI panel (443 mode). Changes here are overwritten.',
        'global','    maxconn 100000','    ssl-default-bind-options ssl-min-ver TLSv1.2','    tune.ssl.default-dh-param 2048','',
        'defaults','    mode tcp','    timeout connect 5s','    timeout client 2h','    timeout server 2h','    timeout tunnel 2h',
-       '    timeout client-fin 30s','    timeout server-fin 30s','',
+       '    timeout client-fin 30s','    timeout server-fin 30s','    option clitcpka',
+       *(['    clitcpka-idle 60s','    clitcpka-intvl 30s'] if h_ver()>=(2,2) else []),'',
        'frontend rx443','    '+bind(443),'    tcp-request inspect-delay 3s',
        # wait for the whole TLS hello (big hellos come in 2 packets) so the SNI is always seen; anything that is not TLS goes on at once
        '    tcp-request content accept if { req.ssl_hello_type 1 } { req.payload_lv(3,2) -m found }',
@@ -5873,7 +5922,7 @@ def rdefault(d):
     s=sload(); s['rsni']=h; wjson(SETF,s,0o600); xray_apply(); return {'ok':1}
 
 # ---------- ReXUI new version check (GitHub, every 6 hours) ----------
-RXVER='2.1.7'; RXURL=os.environ.get('REXUI_UPURL','https://raw.githubusercontent.com/chaliraza777/ReXUI/main/install.sh'); RXUPF=T+'/rxup.json'; RXUP={'latest':'','t':0}
+RXVER='2.1.8'; RXURL=os.environ.get('REXUI_UPURL','https://raw.githubusercontent.com/chaliraza777/ReXUI/main/install.sh'); RXUPF=T+'/rxup.json'; RXUP={'latest':'','t':0}
 def vtup(v): return tuple(int(x) for x in re.findall(r'\d+',v)[:3])
 def rx_check(manual=False):
     import urllib.request
@@ -6818,15 +6867,15 @@ a.btn{text-decoration:none;color:var(--t)}a.btn.pri{color:#fff}
 <label for="lp">Password</label><div class="fi"><span data-i="lock"></span><input id="lp" type="password" autocomplete="current-password"><button type="button" class="ib" id="lpe" aria-label="Show password"></button></div>
 <div id="lcw" hidden><label for="lc">6-digit code from your authenticator app</label><div class="fi"><span data-i="shield"></span><input id="lc" inputmode="numeric" autocomplete="one-time-code" maxlength="6"></div></div>
 <div id="capw" hidden><label for="lcap">Type the letters from the picture</label><div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><img id="capi" alt="Security check picture" width="200" height="64" style="border-radius:8px;max-width:100%"><button type="button" class="ib" id="capr" aria-label="Show a new picture"></button></div><div class="fi"><span data-i="shield"></span><input id="lcap" autocapitalize="characters" autocomplete="off" spellcheck="false" maxlength="8"></div></div>
-<div class="err" id="le" role="alert"></div><button class="btn pri lbtn">Log in</button><p class="lft">Protected panel · ReXUI v2.1.7</p></form></div>
-<div id="app" hidden><aside><div class="brand"><b class="logo blogo" aria-label="ReXUI"><span>Re</span><i>X</i><span>UI</span></b><button class="ib sxb" aria-label="Search" title="Search (/)" style="margin-left:auto"></button><button class="ib lgb" aria-label="Language" title="Language"></button><button class="ib thb" id="th" aria-label="Switch theme"></button></div><nav id="nav"></nav><button type="button" class="gdl upl" id="sbup" data-rxk></button><a class="gdl spl" href="#" data-sp="1">⚡ Speed test</a><a class="gdl" href="#" data-gd="1">How to set up your server</a><a class="pwr" href="https://github.com/chaliraza777/ReXUI" target="_blank" rel="noopener">Powered by <b>ReXUI</b> v2.1.7</a></aside>
-<main><div id="mt"><b class="logo blogo" aria-label="ReXUI"><span>Re</span><i>X</i><span>UI</span></b><button class="ib sxb" aria-label="Search"></button><button class="ib lgb" aria-label="Language" title="Language"></button><button class="ib thb" aria-label="Switch theme"></button><button class="ib" id="lo2" aria-label="Log out"></button></div><div id="cbn"></div><div class="hdr"><span class="chip" id="xs"></span><span class="ver">ReXUI v2.1.7</span><small class="m" id="upd" style="margin-left:auto"></small></div><div id="pg"></div><a class="gdl gdm spl" href="#" data-sp="1">⚡ Speed test</a><a class="gdl gdm" href="#" data-gd="1">How to set up your server</a><a class="pwm" href="https://github.com/chaliraza777/ReXUI" target="_blank" rel="noopener">Powered by ReXUI v2.1.7</a></main><nav id="bn" aria-label="Main"></nav></div>
+<div class="err" id="le" role="alert"></div><button class="btn pri lbtn">Log in</button><p class="lft">Protected panel · ReXUI v2.1.8</p></form></div>
+<div id="app" hidden><aside><div class="brand"><b class="logo blogo" aria-label="ReXUI"><span>Re</span><i>X</i><span>UI</span></b><button class="ib sxb" aria-label="Search" title="Search (/)" style="margin-left:auto"></button><button class="ib lgb" aria-label="Language" title="Language"></button><button class="ib thb" id="th" aria-label="Switch theme"></button></div><nav id="nav"></nav><button type="button" class="gdl upl" id="sbup" data-rxk></button><a class="gdl spl" href="#" data-sp="1">⚡ Speed test</a><a class="gdl" href="#" data-gd="1">How to set up your server</a><a class="pwr" href="https://github.com/chaliraza777/ReXUI" target="_blank" rel="noopener">Powered by <b>ReXUI</b> v2.1.8</a></aside>
+<main><div id="mt"><b class="logo blogo" aria-label="ReXUI"><span>Re</span><i>X</i><span>UI</span></b><button class="ib sxb" aria-label="Search"></button><button class="ib lgb" aria-label="Language" title="Language"></button><button class="ib thb" aria-label="Switch theme"></button><button class="ib" id="lo2" aria-label="Log out"></button></div><div id="cbn"></div><div class="hdr"><span class="chip" id="xs"></span><span class="ver">ReXUI v2.1.8</span><small class="m" id="upd" style="margin-left:auto"></small></div><div id="pg"></div><a class="gdl gdm spl" href="#" data-sp="1">⚡ Speed test</a><a class="gdl gdm" href="#" data-gd="1">How to set up your server</a><a class="pwm" href="https://github.com/chaliraza777/ReXUI" target="_blank" rel="noopener">Powered by ReXUI v2.1.8</a></main><nav id="bn" aria-label="Main"></nav></div>
 <div id="dt" hidden><div class="dts"><div class="dnth"><b>User details</b><button class="btn sm" id="dx" aria-label="Close">Close</button></div><div id="dtb"></div></div></div>
 <div id="md" hidden><form class="card" id="mf"></form></div>
 <div id="sxo" hidden><div class="sxp" role="dialog" aria-label="Search"><div class="fi"><span data-i="search"></span><input id="sxi" placeholder="Search users, settings, tools..." autocomplete="off" spellcheck="false" aria-label="Search"><button type="button" class="btn sm" id="sxx">Esc</button></div><div id="sxr" role="listbox"></div></div></div>
 <div id="shm" hidden><div class="card shc" role="dialog" aria-label="Share account"><div class="ct"><b>Share account</b><button class="btn sm" id="shx">Close</button></div><img id="shi" alt="Account card with QR code"><div class="mr"><button type="button" class="btn" id="shc">Copy text</button><button type="button" class="btn" id="shd">Download</button><button type="button" class="btn pri" id="shs">Share</button></div></div></div>
 <div id="qrm" hidden><div class="card qrc"><div class="ct"><b id="qrt"></b><button class="btn sm" id="qrx">Close</button></div><div id="qrs"></div><p class="note" id="qrn" style="margin-top:10px;text-align:center">Scan with v2rayNG, NekoBox or Hiddify</p></div></div>
-<script src="/i18n.js?v=2.1.7"></script>
+<script src="/i18n.js?v=2.1.8"></script>
 <script src="/qr.js"></script>
 <script>
 const ls=(k,v)=>{try{if(v===undefined)return localStorage.getItem(k);localStorage.setItem(k,v)}catch(e){return null}};
@@ -8022,7 +8071,7 @@ details summary{cursor:pointer;font-weight:600;padding:4px 0}details[open] summa
 </style><style id="acs"></style></head><body>
 <div class="w" id="app"></div><p style="text-align:center;margin:0 0 8px"><button type="button" class="btn" id="lgu" data-nt style="font-size:13px">🌐 <span id="lgn"></span></button></p><p style="text-align:center;font-size:12px;color:var(--m);margin:0 0 30px">Powered by <a href="https://github.com/chaliraza777/ReXUI" target="_blank" rel="noopener" style="color:var(--m)">ReXUI</a></p>
 <div id="qrm" hidden><div class="card"><div class="cbh"><b id="qrt"></b><button class="btn" id="qrx">Close</button></div><div class="qr" id="qrs"></div></div></div>
-<script src="/i18n.js?v=2.1.7"></script>
+<script src="/i18n.js?v=2.1.8"></script>
 <script src="/qr.js"></script>
 <script>
 const U=__DATA__;
@@ -8519,7 +8568,7 @@ hr(){ echo -e "${D}  ───────────────────�
 info(){
   . $CF; local U H
   U=$(url)
-  echo -e "${W}  ReXUI v2.1.7 · Current Settings${N}"; hr
+  echo -e "${W}  ReXUI v2.1.8 · Current Settings${N}"; hr
   kv "Panel user" "$(python3 $PY user) ${D}(hash only, option 4 sets a new one)${N}"
   kv "Panel port" "$PANEL_PORT"
   kv "Web path" "/$WEB_PATH/"
@@ -8833,7 +8882,7 @@ ms(){ echo -e "${B}├───────────────────�
 while true; do
   clear
   echo -e "${B}╔══════════════════════════════════════════════════╗${N}"
-  printf "${B}║${N}  ${W}%-30s${N}${D}%18s${N}${B}║${N}\n" "ReXUI Panel Management Script" "v2.1.7 "
+  printf "${B}║${N}  ${W}%-30s${N}${D}%18s${N}${B}║${N}\n" "ReXUI Panel Management Script" "v2.1.8 "
   echo -e "${B}╚══════════════════════════════════════════════════╝${N}"
   echo -e "${B}┌──────────────────────────────────────────────────┐${N}"
   mi 0 "Exit Script"; ms

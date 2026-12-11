@@ -1,6 +1,8 @@
-### ReXUI v2.1.13
+### ReXUI v2.1.14
 
-- User page / panel: SSH user card tidied up — payloads are now behind a **"Tap to show"** box (WebSocket + custom payloads), so the card is shorter and easier to read.
+- **Apps are now visible in the panel:**
+  - User page → "Get the app" now features **ReX Tunnel** (ReXUI's own VPN client) first, so your users can grab it in one tap.
+  - Admin sidebar now links to **ReXUI App** (manage your panels) and **ReX Tunnel** (for your users).
 - Minor fixes.
 
-**Install / update:** panel → update banner → *Update now*, or on the server: `menu → 1 (Update) → 1`.
+**Update:** panel → update banner → *Update now*, or on the server: `menu → 1 (Update) → 1`.

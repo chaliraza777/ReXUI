@@ -1,0 +1,31 @@
+name: Release
+# Make a GitHub Release when a commit to main has [release] in its message.
+# Version is read from the install.sh header ("ReXUI vX.Y.Z installer").
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    if: contains(github.event.head_commit.message, '[release]')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Version
+        id: v
+        run: |
+          V=$(grep -oE 'ReXUI v[0-9]+\.[0-9]+\.[0-9]+ installer' install.sh | head -1 | grep -oE '[0-9]+\.[0-9]+\.[0-9]+')
+          if [ -z "$V" ]; then echo "::error::version not found in install.sh"; exit 1; fi
+          echo "v=$V" >> "$GITHUB_OUTPUT"
+      - name: Notes
+        run: |
+          if [ -f RELEASE_NOTES.md ]; then cp RELEASE_NOTES.md notes.md; else echo "ReXUI v${{ steps.v.outputs.v }}" > notes.md; fi
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.v.outputs.v }}
+          name: ReXUI v${{ steps.v.outputs.v }}
+          body_path: notes.md
+          files: install.sh

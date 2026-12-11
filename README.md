@@ -8,7 +8,7 @@
 
 **One panel for SSH, V2Ray, OpenVPN, UDP Custom, WireGuard and DNS tunnels, with a one-file installer.<br>Everything on port 443 and 80.**
 
-![version](https://img.shields.io/badge/version-2.1.11-1677ff) ![license](https://img.shields.io/badge/license-GPL--3.0-16a34a) ![os](https://img.shields.io/badge/Ubuntu%20%7C%20Debian-x86__64%20%7C%20arm64-6b7385)
+![version](https://img.shields.io/badge/version-2.1.16-1677ff) ![license](https://img.shields.io/badge/license-GPL--3.0-16a34a) ![os](https://img.shields.io/badge/Ubuntu%20%7C%20Debian-x86__64%20%7C%20arm64-6b7385)
 
 </div>
 
@@ -49,7 +49,18 @@ At the end it prints the **panel link, login and the ports to open**. Save them.
 
 ---
 
-## What's new in 2.1.11
+## What's new in 2.1.16
+
+- **Gaming fixed (PUBG Mobile, Free Fire, COD, MLBB…):** game traffic is no longer mistaken for torrent and blocked, quiet lobby / matchmaking UDP is no longer dropped (longer UDP timeouts, Hysteria2 180s), bigger UDP buffers for less packet loss, and game servers are never blocked by the ads filter
+- **Torrent block is now off by default.** This update turns it off once on every panel and sets the performance mode to **Low ping**. Change either in Settings any time: your choice is kept in every later update
+- **Fixed:** V2Ray users with a DNS tunnel could not open their user page
+- User page "Get the app" shows 4 apps as a neat 2×2 grid; ReX Tunnel listed first
+
+**From 2.1.14 / 2.1.15:**
+
+- **ReX Tunnel** and **ReXUI App** links in the sidebar and on the user page, with a short line under each
+
+**From 2.1.11:**
 
 - **SSH Banner:** the rainbow name is now big in HTTP Custom / HTTP Injector, your own link (Telegram, WhatsApp or a site) can be shown right under it, and the banner shows only your name, link and message
 
@@ -192,7 +203,7 @@ At the end it prints the **panel link, login and the ports to open**. Save them.
 - DNS cache in Xray, IPv4 first, bigger connection table, small logs, batched saves
 - Fast panel with 1000+ users (paged list, compressed live updates)
 - Watchdog restarts a service that stops working and tells you on Telegram
-- **Performance mode:** Low ping, Balanced or Max speed, changed live without disconnecting anyone
+- **Performance mode:** Low ping (default), Balanced or Max speed, changed live without disconnecting anyone
 
 **Panel**
 - Dashboard with live, 1 hour and 24 hour graphs, top users, usage per protocol, server traffic

@@ -1,5 +1,5 @@
 #!/bin/bash
-# ReXUI v2.1.15 installer
+# ReXUI v2.1.16 installer
 # Self-hosted SSH + Xray panel: SSH, SSL, SSH WebSocket (+TLS), UDPGW, Xray (VLESS XHTTP TLS / TCP TLS / Reality / XHTTP, Trojan), OpenVPN (TCP + HTTP proxy), Hysteria2 (UDP), WireGuard, DNS tunnel (dnstt) + V2Ray,
 # web panel with users, subscriptions, data and device limits, Telegram alerts, backups, 2FA, and a terminal menu.
 # Run as root on Ubuntu or Debian:  bash install.sh   (running it again updates ReXUI and keeps users and settings)
@@ -634,10 +634,10 @@ def curuser():
 # ---------- settings ----------
 def sload():
     s={'addr':'','sni':'','host':'','path':'/vless','wspath':'/vws','rsni':'www.microsoft.com','rpriv':'','rpub':'','rsid':'',
-       'btorrent':True,'bads':False,'warp':'off','wsites':'geosite:google,geosite:openai,geosite:netflix',
+       'btorrent':False,'bads':False,'warp':'off','wsites':'geosite:google,geosite:openai,geosite:netflix',
        'b25':True,'autodel':0,'tgtoken':'','tgchat':'','brand':'','tagline':'','accent':'teal',
-       'health':True,'report':False,'rhour':9,'tgbackup':False,'reboot':'off','rbday':0,'rbtime':'04:00','announce':'','cname':'{user}-{proto}','flag':'','autoclean':True,'rports':{},'fsite':'off','ftitle':'','xauto':False,'rxchk':True,'ddns_dom':'','ddns_tok':'','ovhost':'','dns_ns':'','slip_ns':'','vay_ns':'','hy_bw':0,'cdn_dom':'','cdn_addr':'','perf':'balanced','h443':True,
-       'tgshare':False,'tgib':True,'pfix':False,'jsub':True,'jfrag':True,'jpk':'tlshello','jlen':'100-200','jint':'10-20','jnoise':False,'jmux':True,'rdns':'cloudflare','rdns_c':'','bn_on':False,'bn_msg':'','bn_name':'','bn_link':''}
+       'health':True,'report':False,'rhour':9,'tgbackup':False,'reboot':'off','rbday':0,'rbtime':'04:00','announce':'','cname':'{user}-{proto}','flag':'','autoclean':True,'rports':{},'fsite':'off','ftitle':'','xauto':False,'rxchk':True,'ddns_dom':'','ddns_tok':'','ovhost':'','dns_ns':'','slip_ns':'','vay_ns':'','hy_bw':0,'cdn_dom':'','cdn_addr':'','perf':'latency','h443':True,
+       'tgshare':False,'tgib':True,'pfix':False,'m2116':False,'jsub':True,'jfrag':True,'jpk':'tlshello','jlen':'100-200','jint':'10-20','jnoise':False,'jmux':True,'rdns':'cloudflare','rdns_c':'','bn_on':False,'bn_msg':'','bn_name':'','bn_link':''}
     try: s.update({k:v for k,v in json.loads(rd(SETF)).items() if k in s})
     except Exception: pass
     return s
@@ -1034,6 +1034,10 @@ def upgrade():
                     x['path']=s_['wspath'] if x['net']=='ws' else s_['path']; ch=True
             if ch: ib_save(L)
             s_['pfix']=True; wjson(SETF,s_,0o600)
+        s_=sload()
+        if not s_.get('m2116'):                          # once (2.1.16): torrent block off (it also blocked game UDP) and low-ping performance mode
+            s_['btorrent']=False; s_['perf']='latency'; s_['m2116']=True; wjson(SETF,s_,0o600)   # later changes by the owner are kept
+            log('2.1.16: torrent block off, performance mode = low latency (change them in Settings any time)')
     except Exception as e: print('upgrade:',e,flush=True)
 def ustate(u,t=None):
     if not u.get('en',True): return 'disabled'
@@ -1702,6 +1706,10 @@ def ib_stream(x,cert=None):
     f=x.get('frag') or {}
     if f.get('on'): st['finalmask']={'tcp':[{'type':'fragment','settings':{'packets':f.get('packets') or 'tlshello','lengths':[f.get('lengths') or '100-200'],'delays':[f.get('delays') or '10-20']}}]}
     return st
+GAMEDOMS=['domain:igamecj.com','domain:gcloudsdk.com','domain:pubgmobile.com','domain:proximabeta.com','domain:tencentgames.com',
+          'domain:gcloud.qq.com','domain:garena.com','domain:freefiremobile.com','domain:callofduty.com','domain:activision.com',
+          'domain:mobilelegends.com','domain:moonton.com','domain:supercell.com','domain:roblox.com','domain:epicgames.com',
+          'domain:riotgames.com','domain:ea.com','domain:hoyoverse.com','domain:mihoyo.com']
 def ib_sniff(x):
     v=x.get('sniff') or {}
     if not v.get('on',True): return {'enabled':False}
@@ -2511,8 +2519,11 @@ def xray_apply(force=False,later=False):
             if x['proto']=='vless': vs['decryption']='none'
             ibs.append({'tag':'hp-%s'%x['id'],'listen':sk+',0666','port':0,'protocol':x['proto'],'settings':vs,'streamSettings':st,'sniffing':ib_sniff(x)})
         obs=[{'protocol':'freedom','tag':'direct','streamSettings':{'sockopt':{'domainStrategy':'UseIPv4v6'}}},{'protocol':'blackhole','tag':'block'}]; rules=pbans_xray_rules()
-        if s['btorrent']: rules.append({'type':'field','protocol':['bittorrent'],'outboundTag':'block'})
-        if s['bads'] and geo_ok(): rules.append({'type':'field','domain':['geosite:category-ads-all'],'outboundTag':'block'})
+        # Torrent block on TCP only: Xray's UDP (uTP) torrent check also matches some game packets (PUBG, voice), which then got blocked.
+        if s['btorrent']: rules.append({'type':'field','network':'tcp','protocol':['bittorrent'],'outboundTag':'block'})
+        if s['bads'] and geo_ok():
+            rules.append({'type':'field','domain':GAMEDOMS,'outboundTag':'direct'})   # games keep working with the ad block on
+            rules.append({'type':'field','domain':['geosite:category-ads-all'],'outboundTag':'block'})
         w=None
         if s['warp']!='off':
             try: w=json.loads(rd(WARPF))
@@ -3249,6 +3260,7 @@ def hy_conf():
        'tls:','  cert: %s/cert.crt'%HYD,'  key: %s/key.key'%HYD,'  sniGuard: disable',
        'auth:','  type: http','  http:','    url: http://%s:%d/%s/auth'%(HYAUTH[0],HYAUTH[1],hy_secret('auth.token')),
        'trafficStats:','  listen: %s'%HYSTAT,'  secret: %s'%hy_secret('stats.secret'),
+       'udpIdleTimeout: 180s',
        *(['bandwidth:','  up: %d mbps'%int(s['hy_bw']),'  down: %d mbps'%int(s['hy_bw'])] if int(s.get('hy_bw') or 0)>0 else []),
        'masquerade:','  type: string','  string:','    content: "404 page not found"','    statusCode: 404',
        'acl:','  inline:']
@@ -4026,7 +4038,9 @@ PERFF='/etc/sysctl.d/99-zz-rexui-perf.conf'
 PERFC={'net.core.netdev_max_backlog':'16384','net.core.somaxconn':'65535','net.ipv4.tcp_max_syn_backlog':'8192',
        'net.ipv4.tcp_tw_reuse':'1','net.ipv4.tcp_fin_timeout':'15',
        'net.ipv4.tcp_mtu_probing':'1','net.ipv4.tcp_slow_start_after_idle':'0','net.ipv4.tcp_fastopen':'3',
-       'net.ipv4.tcp_keepalive_time':'300','net.ipv4.tcp_keepalive_intvl':'30','net.ipv4.tcp_keepalive_probes':'5'}
+       'net.ipv4.tcp_keepalive_time':'300','net.ipv4.tcp_keepalive_intvl':'30','net.ipv4.tcp_keepalive_probes':'5',
+       # UDP (games, voice, UDPGW of SSH users): bigger default socket buffers, so short bursts are not dropped
+       'net.core.rmem_default':'1048576','net.core.wmem_default':'1048576','net.ipv4.udp_rmem_min':'16384','net.ipv4.udp_wmem_min':'16384'}
 PERF={'latency':dict(PERFC,**{'net.ipv4.tcp_notsent_lowat':'16384','net.ipv4.tcp_rmem':'4096 87380 8388608','net.ipv4.tcp_wmem':'4096 65536 8388608',
                  'net.core.rmem_max':'8388608','net.core.wmem_max':'8388608','net.core.netdev_budget':'300'}),
       'balanced':dict(PERFC,**{'net.ipv4.tcp_notsent_lowat':'65536','net.ipv4.tcp_rmem':'4096 131072 33554432','net.ipv4.tcp_wmem':'4096 65536 33554432',
@@ -4048,10 +4062,13 @@ def perf_ct():
         if os.path.exists(hs) and int(rd(hs).strip() or 0)<want//4: put(hs,str(want//4))
         t=d+'nf_conntrack_tcp_timeout_established'
         if os.path.exists(t) and int(rd(t).strip() or 0)>7200: put(t,'7200')
+        # games go quiet in the lobby: after 30 s the UDP entry was gone and the server's next packet was dropped
+        for f,v in (('nf_conntrack_udp_timeout',60),('nf_conntrack_udp_timeout_stream',300)):
+            if os.path.exists(d+f) and int(rd(d+f).strip() or 0)<v: put(d+f,str(v))
     except Exception as e: log('conntrack:',repr(e))
 def perf_apply(mode=None):
-    mode=mode or sload().get('perf','balanced')
-    if mode not in PERF: mode='balanced'
+    mode=mode or sload().get('perf','latency')
+    if mode not in PERF: mode='latency'
     txt='# ReXUI performance mode: %s (change it in the panel: Settings -> General)\n'%mode+''.join('%s=%s\n'%kv for kv in PERF[mode].items())
     try:
         if wtext(PERFF,txt,0o644): run('sysctl','-q','-p',PERFF)
@@ -5934,7 +5951,7 @@ def rdefault(d):
     s=sload(); s['rsni']=h; wjson(SETF,s,0o600); xray_apply(); return {'ok':1}
 
 # ---------- ReXUI new version check (GitHub, every 6 hours) ----------
-RXVER='2.1.15'; RXURL=os.environ.get('REXUI_UPURL','https://raw.githubusercontent.com/chaliraza777/ReXUI/main/install.sh'); RXUPF=T+'/rxup.json'; RXUP={'latest':'','t':0}
+RXVER='2.1.16'; RXURL=os.environ.get('REXUI_UPURL','https://raw.githubusercontent.com/chaliraza777/ReXUI/main/install.sh'); RXUPF=T+'/rxup.json'; RXUP={'latest':'','t':0}
 def vtup(v): return tuple(int(x) for x in re.findall(r'\d+',v)[:3])
 def rx_check(manual=False):
     import urllib.request
@@ -6879,15 +6896,15 @@ a.btn{text-decoration:none;color:var(--t)}a.btn.pri{color:#fff}
 <label for="lp">Password</label><div class="fi"><span data-i="lock"></span><input id="lp" type="password" autocomplete="current-password"><button type="button" class="ib" id="lpe" aria-label="Show password"></button></div>
 <div id="lcw" hidden><label for="lc">6-digit code from your authenticator app</label><div class="fi"><span data-i="shield"></span><input id="lc" inputmode="numeric" autocomplete="one-time-code" maxlength="6"></div></div>
 <div id="capw" hidden><label for="lcap">Type the letters from the picture</label><div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><img id="capi" alt="Security check picture" width="200" height="64" style="border-radius:8px;max-width:100%"><button type="button" class="ib" id="capr" aria-label="Show a new picture"></button></div><div class="fi"><span data-i="shield"></span><input id="lcap" autocapitalize="characters" autocomplete="off" spellcheck="false" maxlength="8"></div></div>
-<div class="err" id="le" role="alert"></div><button class="btn pri lbtn">Log in</button><p class="lft">Protected panel · ReXUI v2.1.15</p></form></div>
-<div id="app" hidden><aside><div class="brand"><b class="logo blogo" aria-label="ReXUI"><span>Re</span><i>X</i><span>UI</span></b><button class="ib sxb" aria-label="Search" title="Search (/)" style="margin-left:auto"></button><button class="ib lgb" aria-label="Language" title="Language"></button><button class="ib thb" id="th" aria-label="Switch theme"></button></div><nav id="nav"></nav><button type="button" class="gdl upl" id="sbup" data-rxk></button><a class="gdl spl" href="#" data-sp="1">⚡ Speed test</a><a class="gdl" href="#" data-gd="1">How to set up your server</a><a class="gdl gapp" href="https://github.com/chaliraza777/ReXUI-App/releases/latest" target="_blank" rel="noopener">📱 ReXUI App<small class="gsub">Manage your panels with the app</small></a><a class="gdl gapp" href="https://github.com/chaliraza777/ReXTunnel/releases/latest" target="_blank" rel="noopener">🚀 ReX Tunnel<small class="gsub">To use your VPN configs</small></a><a class="pwr" href="https://github.com/chaliraza777/ReXUI" target="_blank" rel="noopener">Powered by <b>ReXUI</b> v2.1.15</a></aside>
-<main><div id="mt"><b class="logo blogo" aria-label="ReXUI"><span>Re</span><i>X</i><span>UI</span></b><button class="ib sxb" aria-label="Search"></button><button class="ib lgb" aria-label="Language" title="Language"></button><button class="ib thb" aria-label="Switch theme"></button><button class="ib" id="lo2" aria-label="Log out"></button></div><div id="cbn"></div><div class="hdr"><span class="chip" id="xs"></span><span class="ver">ReXUI v2.1.15</span><small class="m" id="upd" style="margin-left:auto"></small></div><div id="pg"></div><a class="gdl gdm spl" href="#" data-sp="1">⚡ Speed test</a><a class="gdl gdm" href="#" data-gd="1">How to set up your server</a><a class="gdl gdm gapp" href="https://github.com/chaliraza777/ReXUI-App/releases/latest" target="_blank" rel="noopener">📱 ReXUI App<small class="gsub">Manage your panels with the app</small></a><a class="gdl gdm gapp" href="https://github.com/chaliraza777/ReXTunnel/releases/latest" target="_blank" rel="noopener">🚀 ReX Tunnel<small class="gsub">To use your VPN configs</small></a><a class="pwm" href="https://github.com/chaliraza777/ReXUI" target="_blank" rel="noopener">Powered by ReXUI v2.1.15</a></main><nav id="bn" aria-label="Main"></nav></div>
+<div class="err" id="le" role="alert"></div><button class="btn pri lbtn">Log in</button><p class="lft">Protected panel · ReXUI v2.1.16</p></form></div>
+<div id="app" hidden><aside><div class="brand"><b class="logo blogo" aria-label="ReXUI"><span>Re</span><i>X</i><span>UI</span></b><button class="ib sxb" aria-label="Search" title="Search (/)" style="margin-left:auto"></button><button class="ib lgb" aria-label="Language" title="Language"></button><button class="ib thb" id="th" aria-label="Switch theme"></button></div><nav id="nav"></nav><button type="button" class="gdl upl" id="sbup" data-rxk></button><a class="gdl spl" href="#" data-sp="1">⚡ Speed test</a><a class="gdl" href="#" data-gd="1">How to set up your server</a><a class="gdl gapp" href="https://github.com/chaliraza777/ReXUI-App/releases/latest" target="_blank" rel="noopener">📱 ReXUI App<small class="gsub">Manage your panels with the app</small></a><a class="gdl gapp" href="https://github.com/chaliraza777/ReXTunnel/releases/latest" target="_blank" rel="noopener">🚀 ReX Tunnel<small class="gsub">To use your VPN configs</small></a><a class="pwr" href="https://github.com/chaliraza777/ReXUI" target="_blank" rel="noopener">Powered by <b>ReXUI</b> v2.1.16</a></aside>
+<main><div id="mt"><b class="logo blogo" aria-label="ReXUI"><span>Re</span><i>X</i><span>UI</span></b><button class="ib sxb" aria-label="Search"></button><button class="ib lgb" aria-label="Language" title="Language"></button><button class="ib thb" aria-label="Switch theme"></button><button class="ib" id="lo2" aria-label="Log out"></button></div><div id="cbn"></div><div class="hdr"><span class="chip" id="xs"></span><span class="ver">ReXUI v2.1.16</span><small class="m" id="upd" style="margin-left:auto"></small></div><div id="pg"></div><a class="gdl gdm spl" href="#" data-sp="1">⚡ Speed test</a><a class="gdl gdm" href="#" data-gd="1">How to set up your server</a><a class="gdl gdm gapp" href="https://github.com/chaliraza777/ReXUI-App/releases/latest" target="_blank" rel="noopener">📱 ReXUI App<small class="gsub">Manage your panels with the app</small></a><a class="gdl gdm gapp" href="https://github.com/chaliraza777/ReXTunnel/releases/latest" target="_blank" rel="noopener">🚀 ReX Tunnel<small class="gsub">To use your VPN configs</small></a><a class="pwm" href="https://github.com/chaliraza777/ReXUI" target="_blank" rel="noopener">Powered by ReXUI v2.1.16</a></main><nav id="bn" aria-label="Main"></nav></div>
 <div id="dt" hidden><div class="dts"><div class="dnth"><b>User details</b><button class="btn sm" id="dx" aria-label="Close">Close</button></div><div id="dtb"></div></div></div>
 <div id="md" hidden><form class="card" id="mf"></form></div>
 <div id="sxo" hidden><div class="sxp" role="dialog" aria-label="Search"><div class="fi"><span data-i="search"></span><input id="sxi" placeholder="Search users, settings, tools..." autocomplete="off" spellcheck="false" aria-label="Search"><button type="button" class="btn sm" id="sxx">Esc</button></div><div id="sxr" role="listbox"></div></div></div>
 <div id="shm" hidden><div class="card shc" role="dialog" aria-label="Share account"><div class="ct"><b>Share account</b><button class="btn sm" id="shx">Close</button></div><img id="shi" alt="Account card with QR code"><div class="mr"><button type="button" class="btn" id="shc">Copy text</button><button type="button" class="btn" id="shd">Download</button><button type="button" class="btn pri" id="shs">Share</button></div></div></div>
 <div id="qrm" hidden><div class="card qrc"><div class="ct"><b id="qrt"></b><button class="btn sm" id="qrx">Close</button></div><div id="qrs"></div><p class="note" id="qrn" style="margin-top:10px;text-align:center">Scan with v2rayNG, NekoBox or Hiddify</p></div></div>
-<script src="/i18n.js?v=2.1.15"></script>
+<script src="/i18n.js?v=2.1.16"></script>
 <script src="/qr.js"></script>
 <script>
 const ls=(k,v)=>{try{if(v===undefined)return localStorage.getItem(k);localStorage.setItem(k,v)}catch(e){return null}};
@@ -8077,7 +8094,7 @@ details summary{cursor:pointer;font-weight:600;padding:4px 0}details[open] summa
 .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--t);color:var(--bg);border-radius:10px;padding:10px 16px;font-size:14px;z-index:20}
 .warn{border:1px solid var(--y);background:color-mix(in srgb,var(--y) 10%,var(--c));color:var(--t);border-radius:14px;padding:14px 16px;margin-bottom:12px;font-size:14px}.warn b{color:var(--y)}
 .ann{border:1px solid var(--a);background:color-mix(in srgb,var(--a) 9%,var(--c));border-radius:14px;padding:14px 16px;margin-bottom:12px;font-size:14px;white-space:pre-wrap;word-break:break-word}.ann b{display:block;color:var(--a);font-size:12px;letter-spacing:.8px;text-transform:uppercase;margin-bottom:4px}
-.apps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.apps a{display:flex;flex-direction:column;align-items:center;gap:4px;text-decoration:none;color:var(--t);background:var(--c2);border:1px solid var(--l);border-radius:10px;padding:12px 6px;font-size:13px;font-weight:600;text-align:center}.apps a:hover{border-color:var(--a)}.apps small{color:var(--m);font-weight:500;font-size:11.5px}
+.apps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.apps:has(>a:nth-child(4)){grid-template-columns:repeat(2,minmax(0,1fr))}.apps a{display:flex;flex-direction:column;align-items:center;gap:4px;text-decoration:none;color:var(--t);background:var(--c2);border:1px solid var(--l);border-radius:10px;padding:12px 6px;font-size:13px;font-weight:600;text-align:center}.apps a:hover{border-color:var(--a)}.apps small{color:var(--m);font-weight:500;font-size:11.5px}
 .wide{color:var(--a);display:block;text-align:center;margin-top:10px;text-decoration:none;font-weight:600}
 .pwf{margin-top:8px}.pwf label{display:block;font-size:13px;color:var(--m);font-weight:600;margin:10px 0 5px}.pwf input[type=password],.pwf input[type=text],.pwf select{width:100%;font:inherit;color:var(--t);background:var(--c2);border:1px solid var(--l);border-radius:8px;padding:9px 11px}
 .pwf input:focus-visible{outline:2px solid var(--a);outline-offset:1px}.pwf .shw{display:flex;align-items:center;gap:8px;font-weight:500}.pwf .pri{margin-top:6px;background:var(--a);color:#fff;border-color:var(--a)}
@@ -8085,7 +8102,7 @@ details summary{cursor:pointer;font-weight:600;padding:4px 0}details[open] summa
 </style><style id="acs"></style></head><body>
 <div class="w" id="app"></div><p style="text-align:center;margin:0 0 8px"><button type="button" class="btn" id="lgu" data-nt style="font-size:13px">🌐 <span id="lgn"></span></button></p><p style="text-align:center;font-size:12px;color:var(--m);margin:0 0 30px">Powered by <a href="https://github.com/chaliraza777/ReXUI" target="_blank" rel="noopener" style="color:var(--m)">ReXUI</a></p>
 <div id="qrm" hidden><div class="card"><div class="cbh"><b id="qrt"></b><button class="btn" id="qrx">Close</button></div><div class="qr" id="qrs"></div></div></div>
-<script src="/i18n.js?v=2.1.15"></script>
+<script src="/i18n.js?v=2.1.16"></script>
 <script src="/qr.js"></script>
 <script>
 const U=__DATA__;
@@ -8115,8 +8132,8 @@ ${U.kind=="hy2"&&U.uc&&U.uc.on?`<div class="card"><div class="lab">UDP Custom (H
 <a class="wide" href="hiddify://import/${encodeURI(U.sub)}#${encodeURIComponent(U.brand||'ReXUI')}">Already have Hiddify? Tap to add your subscription</a></div>
 <div class="card"><div class="lab">Configs</div><p class="note">Or add one config at a time. Tap to copy, or show the QR.</p>${U.links.map(l=>cbox(l.name+(l.alt?' · port '+(l.url.match(/:(\d+)\?/)||[])[1]+' (or '+l.alt+')':''),l.url)+(l.name=='VLESS XHTTP (no TLS)'&&!U.plaindomain?'<p class="note bad">This one may not work in new apps without a domain.</p>':'')).join('')}</div>`:""}
 ${U.kind=="dns"&&U.dns?`<div class="card"><div class="lab">DNS tunnel + V2Ray</div><p class="note">Use a DNS tunnel app (DNSTT / SlowDNS with V2Ray). Enter the nameserver and public key, pick a DNS resolver, then add the V2Ray config. It is slow, but works where only DNS is open.</p>
-${row('Nameserver (NS)',U.dns.ns||'Ask your provider')}${row('DNS resolver',U.sdns.res||'1.1.1.1')}${row('Faster (DoH)','https://dns.google/dns-query')}${row('HTTP Custom','SlowDNS · Type Auto')}${cbox('Public key',U.dns.pub,false)}${U.links.map(l=>cbox(l.name,l.url)).join("")}</div>`:""}
-${U.sdns?`<div class="card"><div class="lab">DNS tunnels · SSH over DNS</div><p class="note">For networks where only DNS works. Fastest first. Tap <b>Open in SlipNet</b> to import with one tap (<a href="https://github.com/anonvector/SlipNet/releases" target="_blank" rel="noopener">get SlipNet</a>). SlowDNS also works in HTTP Custom / HTTP Injector: pick SlowDNS (DNSTT), enter the nameserver and public key, DNS resolver ${X(U.sdns.res||'1.1.1.1')}, then your SSH username and password.</p>${U.sdns.tun.map(t=>`<div class="dtn"><div class="dnth"><b>${X(t.name)}${t.sp=='Fastest'?' <span class="dntf">Fastest</span>':''}</b><small>${t.sp=='Fastest'?'':X(t.sp)}</small></div>${row('Nameserver (NS)',t.ns)}${row('DNS resolver',U.sdns.res||'1.1.1.1')}${row('SSH',U.sdns.ip+':'+U.sdns.port)}${row('Apps',t.apps)}${t.pub?cbox('Public key',t.pub,false):''}${t.link?`<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><a class="btn pri" href="${X(t.link)}">Open in SlipNet</a><button class="btn" data-cp="${cp(t.link)}">Copy SlipNet link</button></div>`:''}</div>`).join('')}</div>`:""}
+${row('Nameserver (NS)',U.dns.ns||'Ask your provider')}${row('DNS resolver',(U.sdns&&U.sdns.res||U.dns&&U.dns.res||'1.1.1.1'))}${row('Faster (DoH)','https://dns.google/dns-query')}${row('HTTP Custom','SlowDNS · Type Auto')}${cbox('Public key',U.dns.pub,false)}${U.links.map(l=>cbox(l.name,l.url)).join("")}</div>`:""}
+${U.sdns?`<div class="card"><div class="lab">DNS tunnels · SSH over DNS</div><p class="note">For networks where only DNS works. Fastest first. Tap <b>Open in SlipNet</b> to import with one tap (<a href="https://github.com/anonvector/SlipNet/releases" target="_blank" rel="noopener">get SlipNet</a>). SlowDNS also works in HTTP Custom / HTTP Injector: pick SlowDNS (DNSTT), enter the nameserver and public key, DNS resolver ${X((U.sdns&&U.sdns.res||U.dns&&U.dns.res||'1.1.1.1'))}, then your SSH username and password.</p>${U.sdns.tun.map(t=>`<div class="dtn"><div class="dnth"><b>${X(t.name)}${t.sp=='Fastest'?' <span class="dntf">Fastest</span>':''}</b><small>${t.sp=='Fastest'?'':X(t.sp)}</small></div>${row('Nameserver (NS)',t.ns)}${row('DNS resolver',(U.sdns&&U.sdns.res||U.dns&&U.dns.res||'1.1.1.1'))}${row('SSH',U.sdns.ip+':'+U.sdns.port)}${row('Apps',t.apps)}${t.pub?cbox('Public key',t.pub,false):''}${t.link?`<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><a class="btn pri" href="${X(t.link)}">Open in SlipNet</a><button class="btn" data-cp="${cp(t.link)}">Copy SlipNet link</button></div>`:''}</div>`).join('')}</div>`:""}
 ${U.kind=="ovpn"&&U.ovpn?`<div class="card"><div class="lab">OpenVPN</div><p class="note">Download your .ovpn file and import it in OpenVPN Connect, HTTP Custom or HTTP Injector. With the HTTP proxy on, the app connects through port ${U.ovpn.proxy} and sends the Host you type here.</p>
 <form id="ovf" class="pwf"><label for="ovp">Port</label><select id="ovp">${U.ovpn.ports.map(x=>`<option value="${x}">TCP ${x}</option>`).join("")}</select>
 <label for="ovh">Host (bug host, optional)</label><input id="ovh" type="text" value="${X(U.ovpn.host)}" placeholder="example: m.facebook.com" autocapitalize="none" spellcheck="false">
@@ -8582,7 +8599,7 @@ hr(){ echo -e "${D}  ───────────────────�
 info(){
   . $CF; local U H
   U=$(url)
-  echo -e "${W}  ReXUI v2.1.15 · Current Settings${N}"; hr
+  echo -e "${W}  ReXUI v2.1.16 · Current Settings${N}"; hr
   kv "Panel user" "$(python3 $PY user) ${D}(hash only, option 4 sets a new one)${N}"
   kv "Panel port" "$PANEL_PORT"
   kv "Web path" "/$WEB_PATH/"
@@ -8896,7 +8913,7 @@ ms(){ echo -e "${B}├───────────────────�
 while true; do
   clear
   echo -e "${B}╔══════════════════════════════════════════════════╗${N}"
-  printf "${B}║${N}  ${W}%-30s${N}${D}%18s${N}${B}║${N}\n" "ReXUI Panel Management Script" "v2.1.15 "
+  printf "${B}║${N}  ${W}%-30s${N}${D}%18s${N}${B}║${N}\n" "ReXUI Panel Management Script" "v2.1.16 "
   echo -e "${B}╚══════════════════════════════════════════════════╝${N}"
   echo -e "${B}┌──────────────────────────────────────────────────┐${N}"
   mi 0 "Exit Script"; ms

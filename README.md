@@ -462,8 +462,12 @@ Thank you for trusting me with it, bhai. Hum dono ki mehnat. 🫂❤️</i><br>
 
 ## 📄 License
 
-ReXUI is free software under the **GNU General Public License v3.0**.  
-You can use, study, share and change it. If you share a changed version, it must stay under GPL-3.0 with its source code public, and keep the credit to ReXUI.
+ReXUI is free software under the **GNU General Public License v3.0**, with **additional terms under section 7(b)** (see [NOTICE](NOTICE)).
+You can use, study, share and change it. If you share a changed version, it must stay under GPL-3.0 with its source code public, and from v2.1.18 on it must keep:
+
+- the copyright line **© 2026 Ali (chaliraza777)**,
+- the **"Powered by ReXUI"** link in the panel,
+- a line saying it is **based on ReXUI**, with a link to this repository.
 
 © 2026 Ali ([chaliraza777](https://github.com/chaliraza777))
 

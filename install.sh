@@ -1,7 +1,10 @@
 #!/bin/bash
-# ReXUI v2.1.17 installer
+# ReXUI v2.1.18 installer
 # Self-hosted SSH + Xray panel: SSH, SSL, SSH WebSocket (+TLS), UDPGW, Xray (VLESS XHTTP TLS / TCP TLS / Reality / XHTTP, Trojan), OpenVPN (TCP + HTTP proxy), Hysteria2 (UDP), WireGuard, DNS tunnel (dnstt) + V2Ray,
 # web panel with users, subscriptions, data and device limits, Telegram alerts, backups, 2FA, and a terminal menu.
+# Copyright (C) 2026 Ali (chaliraza777) · https://github.com/chaliraza777/ReXUI
+# License: GNU GPL v3 with additional terms under section 7(b), see NOTICE: keep this copyright line,
+# the "Powered by ReXUI" link in the panel, and say that a modified version is based on ReXUI.
 # Run as root on Ubuntu or Debian:  bash install.sh   (running it again updates ReXUI and keeps users and settings)
 # https://github.com/chaliraza777/ReXUI · License: GPL-3.0 · (c) 2026 Ali (chaliraza777)
 # The whole installer is one { } block: if the download is cut off, bash stops before running anything.
@@ -549,6 +552,9 @@ step 9 "Web panel"
 mkdir -p /opt/tunnel-panel
 cat > /opt/tunnel-panel/panel.py <<'PANELPY'
 #!/usr/bin/env python3
+# ReXUI · Copyright (C) 2026 Ali (chaliraza777) · https://github.com/chaliraza777/ReXUI
+# License: GNU GPL v3 with additional terms under section 7(b) (see NOTICE): keep this copyright line,
+# the "Powered by ReXUI" link in the panel, and say that a modified version is based on ReXUI.
 # ReXUI panel: one user = SSH + Xray (VLESS), subscription, GB limit, device limit, monthly reset, online/kick, backup/restore
 import os,sys,re,json,time,hmac,hashlib,secrets,ssl,shutil,socket,subprocess as sp,threading,datetime,pwd,platform,uuid,base64,html,ipaddress,http.server,urllib.request
 from urllib.parse import quote,unquote,parse_qs
@@ -635,7 +641,7 @@ def curuser():
 def sload():
     s={'addr':'','sni':'','host':'','path':'/vless','wspath':'/vws','rsni':'www.microsoft.com','rpriv':'','rpub':'','rsid':'',
        'btorrent':False,'bads':False,'warp':'off','wsites':'geosite:google,geosite:openai,geosite:netflix',
-       'b25':True,'autodel':0,'tgtoken':'','tgchat':'','brand':'','tagline':'','accent':'teal',
+       'b25':True,'autodel':0,'tgtoken':'','tgchat':'','tgbkpass':'','brand':'','tagline':'','accent':'teal',
        'health':True,'report':False,'rhour':9,'tgbackup':False,'reboot':'off','rbday':0,'rbtime':'04:00','announce':'','cname':'{user}-{proto}','flag':'','autoclean':True,'rports':{},'fsite':'off','ftitle':'','xauto':False,'rxchk':True,'ddns_dom':'','ddns_tok':'','ovhost':'','dns_ns':'','slip_ns':'','vay_ns':'','hy_bw':0,'cdn_dom':'','cdn_addr':'','perf':'latency','h443':True,
        'tgshare':False,'tgib':True,'pfix':False,'m2116':False,'jsub':True,'jfrag':True,'jpk':'tlshello','jlen':'100-200','jint':'10-20','jnoise':False,'jmux':True,'rdns':'cloudflare','rdns_c':'','bn_on':False,'bn_msg':'','bn_name':'','bn_link':''}
     try: s.update({k:v for k,v in json.loads(rd(SETF)).items() if k in s})
@@ -784,6 +790,7 @@ def ssave_raw(d,check=True,keys=False):
         if d.get('accent') in ACCENTS: s['accent']=d['accent']
         for k in ('health','report','tgbackup'):
             if isinstance(d.get(k),bool): s[k]=d[k]
+        if isinstance(d.get('tgbkpass'),str) and len(d['tgbkpass'])<=128: s['tgbkpass']=d['tgbkpass']
         if isinstance(d.get('rhour'),int) and 0<=d['rhour']<=23: s['rhour']=d['rhour']
         try: subpage_save(d); s.update({k:sload()[k] for k in ('announce','cname','flag')})
         except Err: pass
@@ -862,6 +869,11 @@ def automation_save(d):
     if c and not re.fullmatch(r'-?\d{3,20}',c): raise Err('Chat ID must be a number')
     s['tgtoken'],s['tgchat']=t,c
     s['health'],s['report'],s['tgbackup']=bool(d.get('health',s['health'])),bool(d.get('report',s['report'])),bool(d.get('tgbackup',s['tgbackup']))
+    if isinstance(d.get('tgbkpass'),str) and d['tgbkpass']!='********':
+        pw=d['tgbkpass']
+        if pw and not (8<=len(pw)<=128): raise Err('Backup password: 8 to 128 characters')
+        s['tgbkpass']=pw
+    if s['tgbackup'] and not s.get('tgbkpass'): raise Err('Set a backup password (8+ characters) to send backups to Telegram: the file is encrypted with it')
     s['tgshare']=bool(d.get('tgshare',s.get('tgshare',False)))
     s['tgib']=bool(d.get('tgib',s.get('tgib',True)))
     s['rhour']=ival(d,'rhour',0,23,s['rhour']); wjson(SETF,s,0o600); return {'ok':1}
@@ -4847,6 +4859,11 @@ def backup_file(path=None):
         except OSError: pass
     return path
 def restore(o):
+    if isinstance(o,dict) and isinstance(o.get('enc'),str):
+        try: blob=base64.b64decode(o['enc'],validate=True)
+        except Exception: raise Err('This is not a ReXUI backup file')
+        if not blob.startswith(b'Salted__'): raise Err('This is not an encrypted ReXUI backup')
+        o=bk_decrypt(blob,str(o.get('pass') or ''))
     if not isinstance(o,dict) or o.get('app')!='rexui' or not isinstance(o.get('users'),list): raise Err('This is not a ReXUI backup file')
     good=[]; bad=0
     if not isinstance(o.get('users'),list): raise Err('This is not a ReXUI backup file')
@@ -4927,7 +4944,7 @@ def auto_backup():
         bp=backup_file()
         if sload()['tgbackup']:
             def go():
-                try: tg_doc(bp,'ReXUI daily backup %s · %d users. Keep this file private.'%(today(),len(uload())))
+                try: tg_backup_send(bp)
                 except Exception as e: log('telegram backup:',str(e)[:120])
             threading.Thread(target=go,daemon=True).start()
     except Exception as e: log('auto backup:',repr(e))
@@ -5262,7 +5279,7 @@ def state(uh=''):
     return {'info':dict(INFO,uptime=float(rd('/proc/uptime','0').split()[0]),puptime=time.time()-START),
             'cpu':S['cpu'],'ram':[m['MemTotal']-m['MemAvailable'],m['MemTotal']],'swap':[m.get('SwapTotal',0)-m.get('SwapFree',0),m.get('SwapTotal',0)],
             'disk':[du.used,du.total],'rx':S['rx'],'tx':S['tx'],'rxt':S['rxt'],'txt':S['txt'],'hist':H,'tcp':tc,'udp':uc,
-            'ip':IPS,'stats':stats(),'tools':TOOLS,'fs':FS['err'],'xup':XUP,'rxup':rx_info(),'up':up_view(),'cg':cloud_guide(),'ddns':dict(DDNS,dom=sload()['ddns_dom']),'stime':time.strftime('%H:%M %Z'),'svc':services(),'xray':xinfo(),'proc':procinfo(),'online':online(),'ibs':ib_view(),'hls':dict(HLS),'cpath':cert_paths(),'rw':RW,'backups':sorted(os.listdir(BKD))[::-1] if os.path.isdir(BKD) else [],**ustate_part(uh),'cert':certinfo(),'cfp':cert_fp(),'set':dict({k:v for k,v in sload().items() if k not in ('rpriv','tgtoken','ddns_tok')},tgmask=mask(sload()['tgtoken']),ddmask=mask(sload()['ddns_tok']),rdnsl=rdns()),'tfa':bool(lread().get('totp')),'warp':warp_info(),'geo':geo_ok(),'addr':pub_addr(),'me':curuser(),'ov':ov_on(),'hy':hy_on(),'wg':wg_on(),'dns':dns_info(),'cdn':cdn_info(),'pays':pay_load(),'pvals':pay_vals(),'h443':h_info(),
+            'ip':IPS,'stats':stats(),'tools':TOOLS,'fs':FS['err'],'xup':XUP,'rxup':rx_info(),'up':up_view(),'cg':cloud_guide(),'ddns':dict(DDNS,dom=sload()['ddns_dom']),'stime':time.strftime('%H:%M %Z'),'svc':services(),'xray':xinfo(),'proc':procinfo(),'online':online(),'ibs':ib_view(),'hls':dict(HLS),'cpath':cert_paths(),'rw':RW,'backups':sorted(os.listdir(BKD))[::-1] if os.path.isdir(BKD) else [],**ustate_part(uh),'cert':certinfo(),'cfp':cert_fp(),'set':dict({k:v for k,v in sload().items() if k not in ('rpriv','tgtoken','ddns_tok','tgbkpass')},tgbkset=bool(sload().get('tgbkpass')),tgmask=mask(sload()['tgtoken']),ddmask=mask(sload()['ddns_tok']),rdnsl=rdns()),'tfa':bool(lread().get('totp')),'warp':warp_info(),'geo':geo_ok(),'addr':pub_addr(),'me':curuser(),'ov':ov_on(),'hy':hy_on(),'wg':wg_on(),'dns':dns_info(),'cdn':cdn_info(),'pays':pay_load(),'pvals':pay_vals(),'h443':h_info(),
             'port':E.get('PANEL_PORT',''),'path':E.get('WEB_PATH',''),'ports':dict({k:v for k,v in E.items() if k.endswith('_PORT')},REALITY_PORT=str(P('REALITY_PORT',8444)),TROJAN_PORT=str(P('TROJAN_PORT',2096)),OVPN1_PORT=str(P('OVPN1_PORT',1194)),OVPN2_PORT=str(P('OVPN2_PORT',110)),SQUID_PORT=str(P('SQUID_PORT',3128)),HY_PORT=str(hyport()),WG_PORT=str(wgport()),HY_HOP='%d-%d'%hyhop() if hyhop() else '')}
 
 # ---------- stats: server traffic, protocols, top users ----------
@@ -5401,8 +5418,31 @@ def tg_doc(path,caption,s=None):
     except Exception as e: raise Err('Telegram did not accept the file: '+str(e)[:120])
     if not o.get('ok'): raise Err('Telegram error: '+str(o.get('description',''))[:120])
     return {'ok':1}
+BKENC=['openssl','enc','-aes-256-cbc','-pbkdf2','-iter','200000','-md','sha256']
+def bk_encrypt(path,pw):
+    """AES-256 copy of a backup for Telegram (OpenSSL format, opens on any PC with the password)."""
+    out=path+'.enc'
+    r=sp.run(BKENC+['-salt','-in',path,'-out',out,'-pass','env:RXBKP'],env=dict(os.environ,RXBKP=pw),capture_output=True,timeout=120)
+    if r.returncode or not os.path.exists(out): raise Err('Could not encrypt the backup: '+(r.stderr or b'').decode()[-120:])
+    os.chmod(out,0o600); return out
+def bk_decrypt(blob,pw):
+    r=sp.run(BKENC+['-d','-pass','env:RXBKP'],input=blob,env=dict(os.environ,RXBKP=pw),capture_output=True,timeout=120)
+    if r.returncode: raise Err('Wrong backup password (or the file is damaged)')
+    try: return json.loads(r.stdout.decode())
+    except ValueError: raise Err('Wrong backup password (or the file is damaged)')
+def tg_backup_send(p):
+    """Only encrypted backups go to Telegram. No password: nothing is sent (the owner is told once a day)."""
+    pw=sload().get('tgbkpass') or ''
+    if not pw:
+        tg_send('🔐 ReXUI backup was NOT sent: set a backup password in Settings → Telegram alerts. Backups to Telegram are now encrypted.')
+        raise Err('Set a backup password first (Settings → Telegram alerts)')
+    e=bk_encrypt(p,pw)
+    try: tg_doc(e,'🔐 ReXUI backup %s · %d users (encrypted).\nRestore: panel → Backup → Restore, it asks the password.\nOn a PC: openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -md sha256 -in FILE -out backup.json'%(today(),len(uload())))
+    finally:
+        try: os.remove(e)
+        except OSError: pass
 def tg_backup_now():
-    p=backup_file(); tg_doc(p,'ReXUI backup %s · %d users. Keep this file private.'%(today(),len(uload()))); return {'ok':1}
+    tg_backup_send(backup_file()); return {'ok':1}
 def health_check():
     s=sload()
     if not s['health']: return
@@ -5951,7 +5991,7 @@ def rdefault(d):
     s=sload(); s['rsni']=h; wjson(SETF,s,0o600); xray_apply(); return {'ok':1}
 
 # ---------- ReXUI new version check (GitHub, every 6 hours) ----------
-RXVER='2.1.17'; RXURL=os.environ.get('REXUI_UPURL','https://raw.githubusercontent.com/chaliraza777/ReXUI/main/install.sh'); RXUPF=T+'/rxup.json'; RXUP={'latest':'','t':0}
+RXVER='2.1.18'; RXURL=os.environ.get('REXUI_UPURL','https://raw.githubusercontent.com/chaliraza777/ReXUI/main/install.sh'); RXUPF=T+'/rxup.json'; RXUP={'latest':'','t':0}
 def vtup(v): return tuple(int(x) for x in re.findall(r'\d+',v)[:3])
 # ---------- signed updates ----------
 # Every release has install.sh.sig: an Ed25519 signature made by GitHub Actions with the ReXUI update key.
@@ -6516,8 +6556,14 @@ if __name__=='__main__':
             print('Signature OK · ReXUI v%s'%RXUP['latest'])
         except Err as e: print(str(e)); sys.exit(1)
     elif a[0]=='restore':
-        try: o=json.loads(rd(a[1]))
-        except ValueError: print('Restore failed: this file is not valid JSON'); sys.exit(1)
+        with open(a[1],'rb') as f_: raw_=f_.read()
+        if raw_.startswith(b'Salted__'):   # encrypted backup from Telegram
+            import getpass
+            try: o=bk_decrypt(raw_,getpass.getpass('Backup password: '))
+            except Err as e: print('Restore failed:',e); sys.exit(1)
+        else:
+            try: o=json.loads(raw_.decode('utf-8','replace'))
+            except ValueError: print('Restore failed: this file is not valid JSON'); sys.exit(1)
         try: r=restore(o); print('Restored %d users and the settings'%r['users'])
         except Err as e: print('Restore failed:',e); sys.exit(1)
     elif a[0]=='run':
@@ -6555,7 +6601,10 @@ if __name__=='__main__':
     else: print('use: panel.py setlogin USER PASS | user | backup [FILE] | restore FILE | purge | run')
 PANELPY
 cat > /opt/tunnel-panel/index.html <<'PANELHTML'
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="robots" content="noindex"><title>ReXUI</title><link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#1f6feb"><link rel="apple-touch-icon" href="icon-192.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231f6feb'/%3E%3Cpath d='M10 9l12 14M22 9L10 23' stroke='%23fff' stroke-width='4' stroke-linecap='round'/%3E%3C/svg%3E">
+<!doctype html>
+<!-- ReXUI · Copyright (C) 2026 Ali (chaliraza777) · https://github.com/chaliraza777/ReXUI
+     License: GNU GPL v3 with additional terms under section 7(b) (see NOTICE): keep this copyright line,
+     the "Powered by ReXUI" link in the panel, and say that a modified version is based on ReXUI. --><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="robots" content="noindex"><title>ReXUI</title><link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#1f6feb"><link rel="apple-touch-icon" href="icon-192.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231f6feb'/%3E%3Cpath d='M10 9l12 14M22 9L10 23' stroke='%23fff' stroke-width='4' stroke-linecap='round'/%3E%3C/svg%3E">
 <style>
 :root{--bg:#eef0f5;--side:#fff;--c:#fff;--c2:#f5f6f9;--l:#e4e7ec;--t:#1d2433;--m:#6b7385;--a:#1f6feb;--a2:color-mix(in srgb,var(--a) 11%,var(--c));--g:#16a34a;--r:#dc2626;--y:#d97706;--l2:#4b5563;--sh:0 1px 2px rgba(16,24,40,.05);color-scheme:light}
 @media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#0e1117;--side:#141821;--c:#161b24;--c2:#1d2330;--l:#262d3b;--t:#e5e9f0;--m:#8b94a5;--a:#4c8dff;--a2:color-mix(in srgb,var(--a) 20%,var(--c));--g:#3fd18b;--r:#f26b6b;--y:#f0b44c;--l2:#a3acbd;--sh:none;color-scheme:dark}}
@@ -6963,15 +7012,15 @@ a.btn{text-decoration:none;color:var(--t)}a.btn.pri{color:#fff}
 <label for="lp">Password</label><div class="fi"><span data-i="lock"></span><input id="lp" type="password" autocomplete="current-password"><button type="button" class="ib" id="lpe" aria-label="Show password"></button></div>
 <div id="lcw" hidden><label for="lc">6-digit code from your authenticator app</label><div class="fi"><span data-i="shield"></span><input id="lc" inputmode="numeric" autocomplete="one-time-code" maxlength="6"></div></div>
 <div id="capw" hidden><label for="lcap">Type the letters from the picture</label><div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><img id="capi" alt="Security check picture" width="200" height="64" style="border-radius:8px;max-width:100%"><button type="button" class="ib" id="capr" aria-label="Show a new picture"></button></div><div class="fi"><span data-i="shield"></span><input id="lcap" autocapitalize="characters" autocomplete="off" spellcheck="false" maxlength="8"></div></div>
-<div class="err" id="le" role="alert"></div><button class="btn pri lbtn">Log in</button><p class="lft">Protected panel · ReXUI v2.1.17</p></form></div>
-<div id="app" hidden><aside><div class="brand"><b class="logo blogo" aria-label="ReXUI"><span>Re</span><i>X</i><span>UI</span></b><button class="ib sxb" aria-label="Search" title="Search (/)" style="margin-left:auto"></button><button class="ib lgb" aria-label="Language" title="Language"></button><button class="ib thb" id="th" aria-label="Switch theme"></button></div><nav id="nav"></nav><button type="button" class="gdl upl" id="sbup" data-rxk></button><a class="gdl spl" href="#" data-sp="1">⚡ Speed test</a><a class="gdl" href="#" data-gd="1">How to set up your server</a><a class="gdl gapp" href="https://github.com/chaliraza777/ReXUI-App/releases/latest" target="_blank" rel="noopener">📱 ReXUI App<small class="gsub">Manage your panels with the app</small></a><a class="gdl gapp" href="https://github.com/chaliraza777/ReXTunnel/releases/latest" target="_blank" rel="noopener">🚀 ReX Tunnel<small class="gsub">To use your VPN configs</small></a><a class="pwr" href="https://github.com/chaliraza777/ReXUI" target="_blank" rel="noopener">Powered by <b>ReXUI</b> v2.1.17</a></aside>
-<main><div id="mt"><b class="logo blogo" aria-label="ReXUI"><span>Re</span><i>X</i><span>UI</span></b><button class="ib sxb" aria-label="Search"></button><button class="ib lgb" aria-label="Language" title="Language"></button><button class="ib thb" aria-label="Switch theme"></button><button class="ib" id="lo2" aria-label="Log out"></button></div><div id="cbn"></div><div class="hdr"><span class="chip" id="xs"></span><span class="ver">ReXUI v2.1.17</span><small class="m" id="upd" style="margin-left:auto"></small></div><div id="pg"></div><a class="gdl gdm spl" href="#" data-sp="1">⚡ Speed test</a><a class="gdl gdm" href="#" data-gd="1">How to set up your server</a><a class="gdl gdm gapp" href="https://github.com/chaliraza777/ReXUI-App/releases/latest" target="_blank" rel="noopener">📱 ReXUI App<small class="gsub">Manage your panels with the app</small></a><a class="gdl gdm gapp" href="https://github.com/chaliraza777/ReXTunnel/releases/latest" target="_blank" rel="noopener">🚀 ReX Tunnel<small class="gsub">To use your VPN configs</small></a><a class="pwm" href="https://github.com/chaliraza777/ReXUI" target="_blank" rel="noopener">Powered by ReXUI v2.1.17</a></main><nav id="bn" aria-label="Main"></nav></div>
+<div class="err" id="le" role="alert"></div><button class="btn pri lbtn">Log in</button><p class="lft">Protected panel · ReXUI v2.1.18</p></form></div>
+<div id="app" hidden><aside><div class="brand"><b class="logo blogo" aria-label="ReXUI"><span>Re</span><i>X</i><span>UI</span></b><button class="ib sxb" aria-label="Search" title="Search (/)" style="margin-left:auto"></button><button class="ib lgb" aria-label="Language" title="Language"></button><button class="ib thb" id="th" aria-label="Switch theme"></button></div><nav id="nav"></nav><button type="button" class="gdl upl" id="sbup" data-rxk></button><a class="gdl spl" href="#" data-sp="1">⚡ Speed test</a><a class="gdl" href="#" data-gd="1">How to set up your server</a><a class="gdl gapp" href="https://github.com/chaliraza777/ReXUI-App/releases/latest" target="_blank" rel="noopener">📱 ReXUI App<small class="gsub">Manage your panels with the app</small></a><a class="gdl gapp" href="https://github.com/chaliraza777/ReXTunnel/releases/latest" target="_blank" rel="noopener">🚀 ReX Tunnel<small class="gsub">To use your VPN configs</small></a><a class="pwr" href="https://github.com/chaliraza777/ReXUI" target="_blank" rel="noopener">Powered by <b>ReXUI</b> v2.1.18</a></aside>
+<main><div id="mt"><b class="logo blogo" aria-label="ReXUI"><span>Re</span><i>X</i><span>UI</span></b><button class="ib sxb" aria-label="Search"></button><button class="ib lgb" aria-label="Language" title="Language"></button><button class="ib thb" aria-label="Switch theme"></button><button class="ib" id="lo2" aria-label="Log out"></button></div><div id="cbn"></div><div class="hdr"><span class="chip" id="xs"></span><span class="ver">ReXUI v2.1.18</span><small class="m" id="upd" style="margin-left:auto"></small></div><div id="pg"></div><a class="gdl gdm spl" href="#" data-sp="1">⚡ Speed test</a><a class="gdl gdm" href="#" data-gd="1">How to set up your server</a><a class="gdl gdm gapp" href="https://github.com/chaliraza777/ReXUI-App/releases/latest" target="_blank" rel="noopener">📱 ReXUI App<small class="gsub">Manage your panels with the app</small></a><a class="gdl gdm gapp" href="https://github.com/chaliraza777/ReXTunnel/releases/latest" target="_blank" rel="noopener">🚀 ReX Tunnel<small class="gsub">To use your VPN configs</small></a><a class="pwm" href="https://github.com/chaliraza777/ReXUI" target="_blank" rel="noopener">Powered by ReXUI v2.1.18</a></main><nav id="bn" aria-label="Main"></nav></div>
 <div id="dt" hidden><div class="dts"><div class="dnth"><b>User details</b><button class="btn sm" id="dx" aria-label="Close">Close</button></div><div id="dtb"></div></div></div>
 <div id="md" hidden><form class="card" id="mf"></form></div>
 <div id="sxo" hidden><div class="sxp" role="dialog" aria-label="Search"><div class="fi"><span data-i="search"></span><input id="sxi" placeholder="Search users, settings, tools..." autocomplete="off" spellcheck="false" aria-label="Search"><button type="button" class="btn sm" id="sxx">Esc</button></div><div id="sxr" role="listbox"></div></div></div>
 <div id="shm" hidden><div class="card shc" role="dialog" aria-label="Share account"><div class="ct"><b>Share account</b><button class="btn sm" id="shx">Close</button></div><img id="shi" alt="Account card with QR code"><div class="mr"><button type="button" class="btn" id="shc">Copy text</button><button type="button" class="btn" id="shd">Download</button><button type="button" class="btn pri" id="shs">Share</button></div></div></div>
 <div id="qrm" hidden><div class="card qrc"><div class="ct"><b id="qrt"></b><button class="btn sm" id="qrx">Close</button></div><div id="qrs"></div><p class="note" id="qrn" style="margin-top:10px;text-align:center">Scan with v2rayNG, NekoBox or Hiddify</p></div></div>
-<script src="/i18n.js?v=2.1.17"></script>
+<script src="/i18n.js?v=2.1.18"></script>
 <script src="/qr.js"></script>
 <script>
 const ls=(k,v)=>{try{if(v===undefined)return localStorage.getItem(k);localStorage.setItem(k,v)}catch(e){return null}};
@@ -7837,7 +7886,8 @@ ${D.svc.filter(x=>x.unit.startsWith('rexui-ovpn')||x.unit=='squid').map(x=>kv(x.
 <label class="ck"><input type="checkbox" id="ah" ${s.health?'checked':''}> Health alerts (CPU, RAM or disk above 90%, or a service stops; stopped services are restarted automatically)</label>
 <label class="ck"><input type="checkbox" id="ash" ${s.tgshare?'checked':''}> Sharing alerts (one account used from places far apart at the same time, see Online)</label><label class="ck"><input type="checkbox" id="aib" ${s.tgib!==false?'checked':''}> Inbound alerts (an inbound stops working or works again, checked every 10 minutes)</label>
 <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><label class="ck"><input type="checkbox" id="ar" ${s.report?'checked':''}> Daily report every day at</label><select id="arh" style="width:auto;margin-top:12px;padding:6px 8px" aria-label="Report hour">${[...Array(24).keys()].map(h=>`<option value="${h}"${h==s.rhour?' selected':''}>${String(h).padStart(2,'0')}:00</option>`).join('')}</select></div>
-<label class="ck"><input type="checkbox" id="abk" ${s.tgbackup?'checked':''}> Send the daily backup file to Telegram (it has passwords, keep the chat private)</label>
+<label class="ck"><input type="checkbox" id="abk" ${s.tgbackup?'checked':''}> Send the daily backup file to Telegram (encrypted with your backup password)</label>
+<label for="abp">Backup password (8+ characters, needed to restore a Telegram backup)</label><input id="abp" type="password" autocomplete="new-password" maxlength="128" value="${s.tgbkset?'********':''}" placeholder="${s.tgbkset?'':'Set a password'}"><p class="note" style="margin:4px 0 0">🔐 Backups sent to Telegram are AES-256 encrypted. Keep this password safe: without it a Telegram backup can not be opened.</p>
 <div class="err" id="ae"></div><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn pri">Save</button><button type="button" class="btn" id="aft">Send test message</button><button type="button" class="btn" id="afb">${I('save',15)}Send backup now</button></div></form>
 <form class="card" id="spf"><div class="lab">${I('globe',15)}Subscription page and config names</div>
 <label for="sa">Announcement (shown at the top of every user's page)</label><textarea id="sa" maxlength="500" style="min-height:70px;font:inherit" placeholder="Example: Server maintenance tonight 2-3 AM">${X(s.announce)}</textarea>
@@ -7885,7 +7935,7 @@ ${D.fs?`<p class="err">${X(D.fs)}</p>`:''}<div class="mr" style="justify-content
 ${kv('Current path','/'+location.pathname.split('/')[1]+'/')}<label for="pap">New path (empty = random)</label><input id="pap" placeholder="Random 16 characters" autocapitalize="none" spellcheck="false" maxlength="64">
 <div class="err" id="pae"></div><button type="button" class="btn pri" id="pab">Change path</button></div>
 <div class="card" id="bkc"><div class="lab">${I('save',15)}Backup and restore</div><p class="note" style="margin-top:8px">The backup file has all users (with passwords and GB usage) and the panel settings. Keep it private. Restore adds the users from the file and keeps other users. Ports, certificate and panel login are not changed.</p>
-<div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="btn pri" id="bk">${I('save',15)}Download backup</button><button type="button" class="btn" id="rsb">${I('upl',15)}Restore from file</button><input type="file" id="rsf" accept=".json,application/json" hidden></div>
+<div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="btn pri" id="bk">${I('save',15)}Download backup</button><button type="button" class="btn" id="rsb">${I('upl',15)}Restore from file</button><input type="file" id="rsf" accept=".json,.enc,application/json,application/octet-stream" hidden></div>
 <div class="err" id="rse"></div><div id="bkl"></div></div>
 <div class="card" id="pwc"><div class="lab">${I('dev',15)}Phone app</div><p class="note" style="margin-top:8px">Install the panel on your phone's home screen. It opens full screen like an app.</p>
 <button type="button" class="btn pri" id="pwab" style="margin-top:6px">${I('plus',15)}Install app</button>
@@ -7968,8 +8018,12 @@ $('#swb').onclick=async()=>{const g=$('#swg').value;if(!confirm('Create a '+g+' 
 $('#swr').onclick=async()=>{if(!confirm('Remove the swap file?'))return;try{await api('api/swap',{gb:0});toast('Swap removed');$('#mte').textContent=''}catch(x){$('#mte').textContent=x.message}mload()};
 featBind();stab(ls('rx-stab')||'general');
 stb();$('#rsf').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;$('#rse').textContent='';let o;
-try{o=JSON.parse(await f.text())}catch(x){return $('#rse').textContent='This file is not valid JSON'}
-if(!confirm('Restore '+(o.users||[]).length+' users from '+f.name+'?'))return;
+const head=new Uint8Array(await f.slice(0,8).arrayBuffer());
+if(String.fromCharCode(...head)=='Salted__'){const pw=prompt('This backup is encrypted. Backup password:');if(!pw)return;
+const u=new Uint8Array(await f.arrayBuffer());let b='';for(let i=0;i<u.length;i+=32768)b+=String.fromCharCode.apply(null,u.subarray(i,i+32768));
+if(!confirm('Restore the encrypted backup '+f.name+'? Users and settings are replaced.'))return;o={enc:btoa(b),pass:pw}}
+else{try{o=JSON.parse(await f.text())}catch(x){return $('#rse').textContent='This file is not a ReXUI backup'}
+if(!confirm('Restore '+(o.users||[]).length+' users from '+f.name+'?'))return}
 try{const r=await api('api/restore',o);toast('Restored '+r.users+' users'+(r.skipped?' ('+r.skipped+' bad records skipped)':'')+(r.cert?' and the certificate':''));load()}catch(x){$('#rse').textContent=x.message}};
 $('#cf').onsubmit=async e=>{e.preventDefault();const b=e.target.querySelector('.pri'),t=b.querySelector('span');b.disabled=true;t.textContent='Checking...';
 try{const r=await api('api/cert',{crt:$('#cc').value,key:$('#ck').value});const dm=r.cert.domain;toast('Certificate saved. Panel is restarting...');
@@ -7989,7 +8043,7 @@ $('#apf').onsubmit=async e=>{e.preventDefault();try{await api('api/appearance',{
 $('#rf').onsubmit=async e=>{e.preventDefault();const b=e.target.querySelector('.pri');b.disabled=true;b.textContent='Saving...';
 try{await api('api/routing',{b25:$('#rb25').checked,btorrent:$('#rtor').checked,bads:$('#rba').checked,warp:$('#rw').value,wsites:$('#rs').value});$('#re').textContent='';toast('Routing saved');await load();st()}catch(x){$('#re').textContent=x.message}b.disabled=false;b.textContent='Save'};
 if($('#wr'))$('#wr').onclick=async()=>{if(!confirm('Remove the WARP account and turn WARP off?'))return;try{await api('api/warp-reset');toast('WARP removed');await load();st()}catch(x){$('#re').textContent=x.message}};
-const ab=()=>({autodel:$('#ad').value,tgtoken:$('#at').value,tgchat:$('#ac').value,health:$('#ah').checked,report:$('#ar').checked,rhour:$('#arh').value,tgbackup:$('#abk').checked,tgshare:$('#ash').checked,tgib:$('#aib').checked});
+const ab=()=>({autodel:$('#ad').value,tgtoken:$('#at').value,tgchat:$('#ac').value,health:$('#ah').checked,report:$('#ar').checked,rhour:$('#arh').value,tgbackup:$('#abk').checked,tgbkpass:$('#abp').value,tgshare:$('#ash').checked,tgib:$('#aib').checked});
 $('#afb').onclick=async()=>{const b=$('#afb');b.disabled=true;try{await api('api/tg-backup');$('#ae').textContent='';toast('Backup sent to Telegram')}catch(x){$('#ae').textContent=x.message}b.disabled=false};
 const snp=()=>{const f=$('#sf').value.toUpperCase(),fl=/^[A-Z]{2}$/.test(f)?[...f].map(c=>String.fromCodePoint(0x1F1E6+c.charCodeAt(0)-65)).join(''):'';$('#snp').textContent=($('#sn').value||'{user}-{proto}').replace(/\{flag\}/g,fl).replace(/\{brand\}/g,BR.brand||'ReXUI').replace(/\{user\}/g,'ali').replace(/\{proto\}/g,'reality').replace(/\{type\}/g,'VLESS Reality').replace(/\s+/g,' ').trim()};
 $('#sn').oninput=$('#sf').oninput=snp;snp();
@@ -8127,7 +8181,10 @@ const isApp=()=>matchMedia('(display-mode: standalone)').matches||navigator.stan
 </script></body></html>
 PANELHTML
 cat > /opt/tunnel-panel/user.html <<'USERHTML'
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="robots" content="noindex"><title>My account</title><link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231f6feb'/%3E%3Cpath d='M10 9l12 14M22 9L10 23' stroke='%23fff' stroke-width='4' stroke-linecap='round'/%3E%3C/svg%3E">
+<!doctype html>
+<!-- ReXUI · Copyright (C) 2026 Ali (chaliraza777) · https://github.com/chaliraza777/ReXUI
+     License: GNU GPL v3 with additional terms under section 7(b) (see NOTICE): keep this copyright line,
+     the "Powered by ReXUI" link in the panel, and say that a modified version is based on ReXUI. --><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="robots" content="noindex"><title>My account</title><link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231f6feb'/%3E%3Cpath d='M10 9l12 14M22 9L10 23' stroke='%23fff' stroke-width='4' stroke-linecap='round'/%3E%3C/svg%3E">
 <style>
 :root{--bg:#eef0f5;--c:#fff;--c2:#f5f6f9;--l:#e4e7ec;--t:#1d2433;--m:#6b7385;--a:#1f6feb;--g:#16a34a;--r:#dc2626;--y:#d97706;color-scheme:light}
 @media(prefers-color-scheme:dark){:root{--bg:#0e1117;--c:#161b24;--c2:#1d2330;--l:#262d3b;--t:#e5e9f0;--m:#8b94a5;--a:#4c8dff;--g:#3fd18b;--r:#f26b6b;--y:#f0b44c;color-scheme:dark}}
@@ -8169,7 +8226,7 @@ details summary{cursor:pointer;font-weight:600;padding:4px 0}details[open] summa
 </style><style id="acs"></style></head><body>
 <div class="w" id="app"></div><p style="text-align:center;margin:0 0 8px"><button type="button" class="btn" id="lgu" data-nt style="font-size:13px">🌐 <span id="lgn"></span></button></p><p style="text-align:center;font-size:12px;color:var(--m);margin:0 0 30px">Powered by <a href="https://github.com/chaliraza777/ReXUI" target="_blank" rel="noopener" style="color:var(--m)">ReXUI</a></p>
 <div id="qrm" hidden><div class="card"><div class="cbh"><b id="qrt"></b><button class="btn" id="qrx">Close</button></div><div class="qr" id="qrs"></div></div></div>
-<script src="/i18n.js?v=2.1.17"></script>
+<script src="/i18n.js?v=2.1.18"></script>
 <script src="/qr.js"></script>
 <script>
 const U=__DATA__;
@@ -8651,6 +8708,9 @@ done
 CERTM
 cat > /usr/local/bin/menu <<'MAINM'
 #!/bin/bash
+# ReXUI · Copyright (C) 2026 Ali (chaliraza777) · https://github.com/chaliraza777/ReXUI
+# License: GNU GPL v3 with additional terms under section 7(b) (see NOTICE): keep this copyright line,
+# the "Powered by ReXUI" link in the panel, and say that a modified version is based on ReXUI.
 [ "$EUID" -ne 0 ] && { echo "Please run as root"; exit 1; }
 CF=/etc/tunnel/config; LIB=/usr/local/lib/tunnel; PY=/opt/tunnel-panel/panel.py
 UPDATE_URL="https://raw.githubusercontent.com/chaliraza777/ReXUI/main/install.sh"
@@ -8666,7 +8726,7 @@ hr(){ echo -e "${D}  ───────────────────�
 info(){
   . $CF; local U H
   U=$(url)
-  echo -e "${W}  ReXUI v2.1.17 · Current Settings${N}"; hr
+  echo -e "${W}  ReXUI v2.1.18 · Current Settings${N}"; hr
   kv "Panel user" "$(python3 $PY user) ${D}(hash only, option 4 sets a new one)${N}"
   kv "Panel port" "$PANEL_PORT"
   kv "Web path" "/$WEB_PATH/"
@@ -8985,7 +9045,7 @@ ms(){ echo -e "${B}├───────────────────�
 while true; do
   clear
   echo -e "${B}╔══════════════════════════════════════════════════╗${N}"
-  printf "${B}║${N}  ${W}%-30s${N}${D}%18s${N}${B}║${N}\n" "ReXUI Panel Management Script" "v2.1.17 "
+  printf "${B}║${N}  ${W}%-30s${N}${D}%18s${N}${B}║${N}\n" "ReXUI Panel Management Script" "v2.1.18 "
   echo -e "${B}╚══════════════════════════════════════════════════╝${N}"
   echo -e "${B}┌──────────────────────────────────────────────────┐${N}"
   mi 0 "Exit Script"; ms

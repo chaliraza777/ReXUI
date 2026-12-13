@@ -1,3 +1,17 @@
+### ReXUI v2.1.18 — encrypted Telegram backups, credit protection
+
+- **🔐 Telegram backups are encrypted (AES-256).** Set a **backup password** in Settings → Telegram alerts. Daily and manual backups go to Telegram only encrypted; without a password nothing is sent and you get a reminder.
+  - **Restore:** panel → Backup → Restore asks the password. Terminal: `menu → Backup & Restore` asks it too. On a PC: `openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -md sha256 -in FILE -out backup.json`
+  - The password never goes to the browser, and it comes back with a restore.
+- **©️ Credit protection:** copyright and GPL-3.0 section 7(b) attribution terms in every file (see NOTICE): copies and changed versions must keep the ReXUI copyright, the "Powered by ReXUI" link and say they are based on ReXUI.
+- **🛡️ Security audit:** every place where names, notes or other text are shown in the panel and on user pages was checked: all of it is escaped (no XSS found).
+- **🔏 Signed update:** this is the first update that the panel checks with its signature before installing.
+- Full panel scan again (light, dark, phone, every Save button, user pages): no problems.
+
+**Update:** panel → update banner → *Update now*, or on the server: `menu → 1 (Update) → 1`.
+
+---
+
 ### ReXUI v2.1.17 — signed updates
 
 - **🔏 Signed updates.** Every release now comes with `install.sh.sig`, an Ed25519 signature. The panel ("Update now") and `menu → 1 (Update)` download the new version and **run it only if the signature is right**. A changed or unsigned file is never run as root, and you get a Telegram alert. From this version on, even someone who got into the GitHub account could not push a fake update to your servers.

@@ -5,7 +5,7 @@
 <p align="center"><b>One panel for SSH, V2Ray, OpenVPN, UDP Custom, WireGuard and DNS tunnels.<br>One-file installer · everything on port 443 and 80.</b></p>
 
 <p align="center">
-<a href="https://github.com/chaliraza777/ReXUI/releases/latest"><img src="https://img.shields.io/badge/version-2.1.17-1677ff?style=for-the-badge" alt="version 2.1.17"></a> <a href="#-license"><img src="https://img.shields.io/badge/license-GPL--3.0-16a34a?style=for-the-badge" alt="license GPL-3.0"></a> <img src="https://img.shields.io/badge/updates-signed-7c3aed?style=for-the-badge&logo=letsencrypt&logoColor=white" alt="updates signed"> <img src="https://img.shields.io/badge/languages-5-f59e0b?style=for-the-badge&logo=googletranslate&logoColor=white" alt="languages 5">
+<a href="https://github.com/chaliraza777/ReXUI/releases/latest"><img src="https://img.shields.io/badge/version-2.1.18-1677ff?style=for-the-badge" alt="version 2.1.17"></a> <a href="#-license"><img src="https://img.shields.io/badge/license-GPL--3.0-16a34a?style=for-the-badge" alt="license GPL-3.0"></a> <img src="https://img.shields.io/badge/updates-signed-7c3aed?style=for-the-badge&logo=letsencrypt&logoColor=white" alt="updates signed"> <img src="https://img.shields.io/badge/languages-5-f59e0b?style=for-the-badge&logo=googletranslate&logoColor=white" alt="languages 5">
 </p>
 
 <p align="center">
@@ -141,6 +141,12 @@ At the end it prints the **panel link, login and the ports to open**. Save them.
 ---
 
 ## 🆕 What's new
+
+### 2.1.18
+
+- **Encrypted Telegram backups** (AES-256, your backup password), restore asks the password.
+- **Credit protection:** copyright and GPL-3.0 section 7(b) attribution terms in every file.
+- **Security audit:** every text shown in the panel and on user pages is escaped.
 
 ### 2.1.17
 

@@ -20,6 +20,21 @@ jobs:
           V=$(grep -oE 'ReXUI v[0-9]+\.[0-9]+\.[0-9]+ installer' install.sh | head -1 | grep -oE '[0-9]+\.[0-9]+\.[0-9]+')
           if [ -z "$V" ]; then echo "::error::version not found in install.sh"; exit 1; fi
           echo "v=$V" >> "$GITHUB_OUTPUT"
+      - name: Sign install.sh
+        # Panels run an update only if this Ed25519 signature matches their built-in key. No key = no release.
+        env:
+          KEY: ${{ secrets.REXUI_UPDATE_KEY }}
+        run: |
+          if [ -z "$KEY" ]; then echo "::error::secret REXUI_UPDATE_KEY is missing: no unsigned release"; exit 1; fi
+          umask 077; printf '%s\n' "$KEY" > "$RUNNER_TEMP/k.pem"
+          openssl pkey -in "$RUNNER_TEMP/k.pem" -pubout -out pub.pem
+          PUB=$(openssl pkey -pubin -in pub.pem -outform DER | tail -c 32 | od -An -tx1 | tr -d ' \n')
+          grep -q "$PUB" install.sh || { echo "::error::this key is not one of the keys built into install.sh"; exit 1; }
+          openssl pkeyutl -sign -inkey "$RUNNER_TEMP/k.pem" -rawin -in install.sh -out install.sh.sig
+          rm -f "$RUNNER_TEMP/k.pem"
+          openssl pkeyutl -verify -pubin -inkey pub.pem -rawin -in install.sh -sigfile install.sh.sig
+          rm -f pub.pem
+          echo "Signed with key $PUB"
       - name: Notes
         run: |
           if [ -f RELEASE_NOTES.md ]; then cp RELEASE_NOTES.md notes.md; else echo "ReXUI v${{ steps.v.outputs.v }}" > notes.md; fi
@@ -28,4 +43,6 @@ jobs:
           tag_name: v${{ steps.v.outputs.v }}
           name: ReXUI v${{ steps.v.outputs.v }}
           body_path: notes.md
-          files: install.sh
+          files: |
+            install.sh
+            install.sh.sig

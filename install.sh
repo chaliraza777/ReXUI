@@ -1,5 +1,5 @@
 #!/bin/bash
-# ReXUI v2.1.16 installer
+# ReXUI v2.1.17 installer
 # Self-hosted SSH + Xray panel: SSH, SSL, SSH WebSocket (+TLS), UDPGW, Xray (VLESS XHTTP TLS / TCP TLS / Reality / XHTTP, Trojan), OpenVPN (TCP + HTTP proxy), Hysteria2 (UDP), WireGuard, DNS tunnel (dnstt) + V2Ray,
 # web panel with users, subscriptions, data and device limits, Telegram alerts, backups, 2FA, and a terminal menu.
 # Run as root on Ubuntu or Debian:  bash install.sh   (running it again updates ReXUI and keeps users and settings)
@@ -5951,8 +5951,69 @@ def rdefault(d):
     s=sload(); s['rsni']=h; wjson(SETF,s,0o600); xray_apply(); return {'ok':1}
 
 # ---------- ReXUI new version check (GitHub, every 6 hours) ----------
-RXVER='2.1.16'; RXURL=os.environ.get('REXUI_UPURL','https://raw.githubusercontent.com/chaliraza777/ReXUI/main/install.sh'); RXUPF=T+'/rxup.json'; RXUP={'latest':'','t':0}
+RXVER='2.1.17'; RXURL=os.environ.get('REXUI_UPURL','https://raw.githubusercontent.com/chaliraza777/ReXUI/main/install.sh'); RXUPF=T+'/rxup.json'; RXUP={'latest':'','t':0}
 def vtup(v): return tuple(int(x) for x in re.findall(r'\d+',v)[:3])
+# ---------- signed updates ----------
+# Every release has install.sh.sig: an Ed25519 signature made by GitHub Actions with the ReXUI update key.
+# The panel and `menu → Update` run a new installer only if its signature matches one of these keys
+# (main key, and a backup key kept offline by the owner). A changed or unsigned file is never run as root.
+RXPUBS=('a2c94eb4ddbbf32d132d8ab90fe27cdcde73f93329c771fd8a15881f55a0bfa3','cfa4c477ae26afb8acef53a9466dc126bd2ea96fe63d5b58bea43d1861ab5320')
+RXREL='https://github.com/chaliraza777/ReXUI/releases/download/v%s/'
+def _ed_verify(pub,msg,sig):
+    p=2**255-19; L=2**252+27742317777372353535851937790883648493
+    d=-121665*pow(121666,p-2,p)%p; I=pow(2,(p-1)//4,p)
+    def add(P,Q):
+        x1,y1,z1,t1=P; x2,y2,z2,t2=Q
+        A=(y1-x1)*(y2-x2)%p; B=(y1+x1)*(y2+x2)%p; C=t1*2*d*t2%p; D=z1*2*z2%p
+        E,F,G,H=B-A,D-C,D+C,B+A
+        return (E*F%p,G*H%p,F*G%p,E*H%p)
+    def mul(s,P):
+        Q=(0,1,1,0)
+        while s:
+            if s&1: Q=add(Q,P)
+            P=add(P,P); s>>=1
+        return Q
+    def eq(P,Q): return (P[0]*Q[2]-Q[0]*P[2])%p==0 and (P[1]*Q[2]-Q[1]*P[2])%p==0
+    def dec(b):
+        if len(b)!=32: return None
+        y=int.from_bytes(b,'little'); sign=y>>255; y&=(1<<255)-1
+        if y>=p: return None
+        x2=(y*y-1)*pow(d*y*y+1,p-2,p)%p
+        if x2==0:
+            if sign: return None
+            x=0
+        else:
+            x=pow(x2,(p+3)//8,p)
+            if (x*x-x2)%p: x=x*I%p
+            if (x*x-x2)%p: return None
+            if (x&1)!=sign: x=p-x
+        return (x,y,1,x*y%p)
+    gy=4*pow(5,p-2,p)%p; G=dec(gy.to_bytes(32,'little'))
+    if len(sig)!=64: return False
+    A=dec(pub); R=dec(sig[:32])
+    if A is None or R is None: return False
+    s=int.from_bytes(sig[32:],'little')
+    if s>=L: return False
+    h=int.from_bytes(hashlib.sha512(sig[:32]+pub+msg).digest(),'little')%L
+    return eq(mul(s,G),add(R,mul(h,A)))
+def rx_signed(b,sig):
+    return any(_ed_verify(bytes.fromhex(k),b,sig) for k in RXPUBS)
+def rx_fetch(v):
+    """Download the installer of release v and its signature; return the bytes only if the signature is right."""
+    import urllib.request
+    def get(name,limit):
+        rq=urllib.request.Request(RXREL%v+name,headers={'User-Agent':'ReXUI','Cache-Control':'no-cache'})
+        with urllib.request.urlopen(rq,timeout=180) as r: return r.read(limit)
+    try: b=get('install.sh',64<<20)
+    except Exception as e: raise Err('Could not download v%s: %s. If it was released a minute ago, try again shortly.'%(v,e))
+    try: sig=get('install.sh.sig',1024)
+    except Exception: raise Err('v%s has no signature file, so it was not installed (safety). Ask the ReXUI owner, or update by hand.'%v)
+    if not rx_signed(b,sig):
+        log('update: SIGNATURE CHECK FAILED for v%s — not installed'%v)
+        try: tg_send('⚠️ ReXUI v%s was downloaded but its signature is wrong, so it was NOT installed. Your panel is safe and unchanged.'%v)
+        except Exception: pass
+        raise Err('The signature of v%s is wrong, so it was not installed. Your panel is unchanged.'%v)
+    return b
 def rx_check(manual=False):
     import urllib.request
     if not manual and not sload().get('rxchk',True): return
@@ -5992,11 +6053,7 @@ def rx_update():
     if not shutil.which('systemd-run'): raise Err('This server has no systemd-run. Update on the server: menu → 1 (Update) → 1.')
     rx_check()
     if not rx_info()['new']: raise Err('You already have the latest ReXUI (v%s).'%RXVER)
-    import urllib.request
-    try:
-        rq=urllib.request.Request(RXURL,headers={'User-Agent':'ReXUI','Cache-Control':'no-cache'})
-        with urllib.request.urlopen(rq,timeout=180) as r: b=r.read(64<<20)
-    except Exception as e: raise Err('Could not download the new version: %s'%e)
+    b=rx_fetch(RXUP['latest'])   # signed release file only
     m=re.search(rb'ReXUI v([\d.]+) installer',b[:4096])
     if not b.startswith(b'#!') or not m or len(b)<100000: raise Err('The downloaded file is not a ReXUI installer. Try again in a few minutes.')
     if vtup(m[1].decode())>=(2,1,4) and not b.rstrip().endswith(b'# ReXUI-END'): raise Err('The download was cut off. Try again in a minute.')
@@ -6448,6 +6505,16 @@ if __name__=='__main__':
         print('  TCP: '+', '.join(map(str,g['tcp'])))
         if g['udp'] or g['udpr']: print('  UDP: '+', '.join(list(map(str,g['udp']))+g['udpr']))
     elif a[0]=='backup': print(backup_file(a[1] or None))
+    elif a[0]=='fetch-update':   # menu → Update: newest signed installer to a file (exit 1 if none / bad signature)
+        try:
+            rx_check(manual=True)
+            if not RXUP['latest']: raise Err('Could not read the newest version from GitHub')
+            if vtup(RXUP['latest'])<vtup(RXVER): raise Err('You have v%s; GitHub still shows v%s. Nothing to update.'%(RXVER,RXUP['latest']))
+            out=a[1] or '/tmp/rexui-install.sh'; b_=rx_fetch(RXUP['latest'])
+            with open(out,'wb') as o_: o_.write(b_)
+            os.chmod(out,0o700)
+            print('Signature OK · ReXUI v%s'%RXUP['latest'])
+        except Err as e: print(str(e)); sys.exit(1)
     elif a[0]=='restore':
         try: o=json.loads(rd(a[1]))
         except ValueError: print('Restore failed: this file is not valid JSON'); sys.exit(1)
@@ -6631,7 +6698,7 @@ aside{display:none}#app #mt{display:flex}#app #bn{display:grid}.toast{bottom:cal
 .ut td.exw{color:var(--y)}.ut td.exr{color:var(--r)}.ut td.exw small,.ut td.exr small{color:inherit;font-weight:600}
 .udev{display:inline-flex;align-items:center;gap:5px}.udev:before{content:"";width:6px;height:6px;border-radius:50%;background:var(--l)}.udev.on:before{background:var(--g)}.ut td{white-space:nowrap}.ut .tu small{white-space:normal}@media (max-width:640px){.ut .tag{display:none}.ut td,.ut th button{padding-left:8px;padding-right:8px}}
 .tu{display:flex;align-items:center;gap:10px;min-width:0;max-width:240px}.tu b{word-break:break-all}.tu small{display:block;color:var(--m);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:190px}
-.sw{display:flex;gap:10px;flex-wrap:wrap;margin-top:4px}.sw button{width:36px;height:36px;border-radius:50%;border:3px solid var(--c);background:var(--sw);box-shadow:0 0 0 1px var(--l);display:grid;place-items:center;color:#fff;padding:0}.sw button[aria-checked=true]{box-shadow:0 0 0 2px var(--sw)}
+.acsw{display:flex;gap:10px;flex-wrap:wrap;margin:6px 0 14px}.acsw button{width:36px;height:36px;border-radius:50%;border:3px solid var(--c);background:var(--sw);box-shadow:0 0 0 1px var(--l);display:grid;place-items:center;color:#fff;padding:0}.acsw button[aria-checked=true]{box-shadow:0 0 0 2px var(--sw)}
 .slab{display:block;font-size:13px;color:var(--m);font-weight:600;margin:14px 0 6px}
 #lg{overflow:hidden}
 .lbg{position:absolute;inset:0;overflow:hidden;pointer-events:none}
@@ -6896,15 +6963,15 @@ a.btn{text-decoration:none;color:var(--t)}a.btn.pri{color:#fff}
 <label for="lp">Password</label><div class="fi"><span data-i="lock"></span><input id="lp" type="password" autocomplete="current-password"><button type="button" class="ib" id="lpe" aria-label="Show password"></button></div>
 <div id="lcw" hidden><label for="lc">6-digit code from your authenticator app</label><div class="fi"><span data-i="shield"></span><input id="lc" inputmode="numeric" autocomplete="one-time-code" maxlength="6"></div></div>
 <div id="capw" hidden><label for="lcap">Type the letters from the picture</label><div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><img id="capi" alt="Security check picture" width="200" height="64" style="border-radius:8px;max-width:100%"><button type="button" class="ib" id="capr" aria-label="Show a new picture"></button></div><div class="fi"><span data-i="shield"></span><input id="lcap" autocapitalize="characters" autocomplete="off" spellcheck="false" maxlength="8"></div></div>
-<div class="err" id="le" role="alert"></div><button class="btn pri lbtn">Log in</button><p class="lft">Protected panel · ReXUI v2.1.16</p></form></div>
-<div id="app" hidden><aside><div class="brand"><b class="logo blogo" aria-label="ReXUI"><span>Re</span><i>X</i><span>UI</span></b><button class="ib sxb" aria-label="Search" title="Search (/)" style="margin-left:auto"></button><button class="ib lgb" aria-label="Language" title="Language"></button><button class="ib thb" id="th" aria-label="Switch theme"></button></div><nav id="nav"></nav><button type="button" class="gdl upl" id="sbup" data-rxk></button><a class="gdl spl" href="#" data-sp="1">⚡ Speed test</a><a class="gdl" href="#" data-gd="1">How to set up your server</a><a class="gdl gapp" href="https://github.com/chaliraza777/ReXUI-App/releases/latest" target="_blank" rel="noopener">📱 ReXUI App<small class="gsub">Manage your panels with the app</small></a><a class="gdl gapp" href="https://github.com/chaliraza777/ReXTunnel/releases/latest" target="_blank" rel="noopener">🚀 ReX Tunnel<small class="gsub">To use your VPN configs</small></a><a class="pwr" href="https://github.com/chaliraza777/ReXUI" target="_blank" rel="noopener">Powered by <b>ReXUI</b> v2.1.16</a></aside>
-<main><div id="mt"><b class="logo blogo" aria-label="ReXUI"><span>Re</span><i>X</i><span>UI</span></b><button class="ib sxb" aria-label="Search"></button><button class="ib lgb" aria-label="Language" title="Language"></button><button class="ib thb" aria-label="Switch theme"></button><button class="ib" id="lo2" aria-label="Log out"></button></div><div id="cbn"></div><div class="hdr"><span class="chip" id="xs"></span><span class="ver">ReXUI v2.1.16</span><small class="m" id="upd" style="margin-left:auto"></small></div><div id="pg"></div><a class="gdl gdm spl" href="#" data-sp="1">⚡ Speed test</a><a class="gdl gdm" href="#" data-gd="1">How to set up your server</a><a class="gdl gdm gapp" href="https://github.com/chaliraza777/ReXUI-App/releases/latest" target="_blank" rel="noopener">📱 ReXUI App<small class="gsub">Manage your panels with the app</small></a><a class="gdl gdm gapp" href="https://github.com/chaliraza777/ReXTunnel/releases/latest" target="_blank" rel="noopener">🚀 ReX Tunnel<small class="gsub">To use your VPN configs</small></a><a class="pwm" href="https://github.com/chaliraza777/ReXUI" target="_blank" rel="noopener">Powered by ReXUI v2.1.16</a></main><nav id="bn" aria-label="Main"></nav></div>
+<div class="err" id="le" role="alert"></div><button class="btn pri lbtn">Log in</button><p class="lft">Protected panel · ReXUI v2.1.17</p></form></div>
+<div id="app" hidden><aside><div class="brand"><b class="logo blogo" aria-label="ReXUI"><span>Re</span><i>X</i><span>UI</span></b><button class="ib sxb" aria-label="Search" title="Search (/)" style="margin-left:auto"></button><button class="ib lgb" aria-label="Language" title="Language"></button><button class="ib thb" id="th" aria-label="Switch theme"></button></div><nav id="nav"></nav><button type="button" class="gdl upl" id="sbup" data-rxk></button><a class="gdl spl" href="#" data-sp="1">⚡ Speed test</a><a class="gdl" href="#" data-gd="1">How to set up your server</a><a class="gdl gapp" href="https://github.com/chaliraza777/ReXUI-App/releases/latest" target="_blank" rel="noopener">📱 ReXUI App<small class="gsub">Manage your panels with the app</small></a><a class="gdl gapp" href="https://github.com/chaliraza777/ReXTunnel/releases/latest" target="_blank" rel="noopener">🚀 ReX Tunnel<small class="gsub">To use your VPN configs</small></a><a class="pwr" href="https://github.com/chaliraza777/ReXUI" target="_blank" rel="noopener">Powered by <b>ReXUI</b> v2.1.17</a></aside>
+<main><div id="mt"><b class="logo blogo" aria-label="ReXUI"><span>Re</span><i>X</i><span>UI</span></b><button class="ib sxb" aria-label="Search"></button><button class="ib lgb" aria-label="Language" title="Language"></button><button class="ib thb" aria-label="Switch theme"></button><button class="ib" id="lo2" aria-label="Log out"></button></div><div id="cbn"></div><div class="hdr"><span class="chip" id="xs"></span><span class="ver">ReXUI v2.1.17</span><small class="m" id="upd" style="margin-left:auto"></small></div><div id="pg"></div><a class="gdl gdm spl" href="#" data-sp="1">⚡ Speed test</a><a class="gdl gdm" href="#" data-gd="1">How to set up your server</a><a class="gdl gdm gapp" href="https://github.com/chaliraza777/ReXUI-App/releases/latest" target="_blank" rel="noopener">📱 ReXUI App<small class="gsub">Manage your panels with the app</small></a><a class="gdl gdm gapp" href="https://github.com/chaliraza777/ReXTunnel/releases/latest" target="_blank" rel="noopener">🚀 ReX Tunnel<small class="gsub">To use your VPN configs</small></a><a class="pwm" href="https://github.com/chaliraza777/ReXUI" target="_blank" rel="noopener">Powered by ReXUI v2.1.17</a></main><nav id="bn" aria-label="Main"></nav></div>
 <div id="dt" hidden><div class="dts"><div class="dnth"><b>User details</b><button class="btn sm" id="dx" aria-label="Close">Close</button></div><div id="dtb"></div></div></div>
 <div id="md" hidden><form class="card" id="mf"></form></div>
 <div id="sxo" hidden><div class="sxp" role="dialog" aria-label="Search"><div class="fi"><span data-i="search"></span><input id="sxi" placeholder="Search users, settings, tools..." autocomplete="off" spellcheck="false" aria-label="Search"><button type="button" class="btn sm" id="sxx">Esc</button></div><div id="sxr" role="listbox"></div></div></div>
 <div id="shm" hidden><div class="card shc" role="dialog" aria-label="Share account"><div class="ct"><b>Share account</b><button class="btn sm" id="shx">Close</button></div><img id="shi" alt="Account card with QR code"><div class="mr"><button type="button" class="btn" id="shc">Copy text</button><button type="button" class="btn" id="shd">Download</button><button type="button" class="btn pri" id="shs">Share</button></div></div></div>
 <div id="qrm" hidden><div class="card qrc"><div class="ct"><b id="qrt"></b><button class="btn sm" id="qrx">Close</button></div><div id="qrs"></div><p class="note" id="qrn" style="margin-top:10px;text-align:center">Scan with v2rayNG, NekoBox or Hiddify</p></div></div>
-<script src="/i18n.js?v=2.1.16"></script>
+<script src="/i18n.js?v=2.1.17"></script>
 <script src="/qr.js"></script>
 <script>
 const ls=(k,v)=>{try{if(v===undefined)return localStorage.getItem(k);localStorage.setItem(k,v)}catch(e){return null}};
@@ -7748,12 +7815,12 @@ ${D.svc.filter(x=>x.unit.startsWith('rexui-ovpn')||x.unit=='squid').map(x=>kv(x.
 <form class="card" id="apf"><div class="lab">${I('palette',15)}Appearance</div><p class="note" style="margin-top:8px">Your brand is shown on the login page, in the panel and on your users' page.</p>
 <label for="apb">Brand name (empty = ReXUI)</label><input id="apb" value="${X(s.brand)}" maxlength="24" placeholder="ReXUI">
 <label for="apt">Tagline (shown on the login page and users' page)</label><input id="apt" value="${X(s.tagline)}" maxlength="80" placeholder="Fast and private internet">
-<span class="slab" id="apl">Accent colour</span><div class="sw" role="radiogroup" aria-labelledby="apl">${Object.entries(AC).map(([k,v])=>`<button type="button" role="radio" data-ac="${k}" aria-checked="${k==s.accent}" aria-label="${v[2]}" title="${v[2]}" style="--sw:${v[0]}">${k==s.accent?I('check',16):''}</button>`).join('')}</div>
+<span class="slab" id="apl">Accent colour</span><div class="acsw" role="radiogroup" aria-labelledby="apl">${Object.entries(AC).map(([k,v])=>`<button type="button" role="radio" data-ac="${k}" aria-checked="${k==s.accent}" aria-label="${v[2]}" title="${v[2]}" style="--sw:${v[0]}">${k==s.accent?I('check',16):''}</button>`).join('')}</div>
 <label for="apth">Theme on this device</label><select id="apth"><option value="auto">Auto (follow the phone)</option><option value="light">Light</option><option value="dark">Dark</option><option value="black">Black (AMOLED)</option></select>
 <p class="note" style="margin-top:6px">The theme is saved in this browser only. Black saves battery on AMOLED phone screens.</p>
 <div class="err" id="ape"></div><button class="btn pri">Save appearance</button></form>
 <form class="card" id="rf"><div class="lab">${I('net',15)}Routing (Xray users)</div><p class="note" style="margin-top:8px">These rules apply to Xray configs. SSH traffic is not changed.</p>
-<label class="ck"><input type="checkbox" id="rbt" ${s.btorrent?'checked':''}> Block torrent</label>
+<label class="ck"><input type="checkbox" id="rtor" ${s.btorrent?'checked':''}><span>Block torrent <span class="m" style="font-weight:400">(TCP only: games and websites are not affected)</span></span></label>
 <label class="ck"><input type="checkbox" id="rb25" ${s.b25?'checked':''}> Block email port 25 (stops spam, for SSH and Xray)</label>
 <label class="ck"><input type="checkbox" id="rba" ${s.bads?'checked':''} ${d.geo?'':'disabled'}> Block ads${d.geo?'':' (routing lists missing, run the installer again)'}</label>
 <label for="rw">Send traffic through Cloudflare WARP</label><select id="rw"><option value="off">Off</option><option value="sites">Only these sites</option><option value="all">All traffic</option></select>
@@ -7917,10 +7984,10 @@ const q={};[['dns_ns','dnsn'],['slip_ns','dnss'],['vay_ns','dnsv']].forEach(([k,
 if($('#ovdh'))$('#ovsf').onsubmit=async e=>{e.preventDefault();const b=e.target.querySelector('.pri');b.disabled=true;try{await api('api/ovpn-set',{ovhost:$('#ovdh').value});$('#ovse').textContent='';toast('Saved');await load()}catch(x){$('#ovse').textContent=x.message}b.disabled=false};
 $('#xf').onsubmit=async e=>{e.preventDefault();const b=e.target.querySelector('.pri');b.disabled=true;try{await api('api/settings',{addr:$('#xa').value,sni:$('#xs2').value,host:$('#xh').value,path:$('#xp').value,rsni:$('#xr').value});$('#xe').textContent='';toast('Saved. Users need to refresh their subscription.');await load();st()}catch(x){$('#xe').textContent=x.message}b.disabled=false};
 $('#rw').value=s.warp;let APA=s.accent;
-$('#apf').querySelector('.sw').onclick=e=>{const b=e.target.closest('[data-ac]');if(!b)return;APA=b.dataset.ac;accent(APA);$('#apf').querySelectorAll('[data-ac]').forEach(x=>{const on=x.dataset.ac==APA;x.setAttribute('aria-checked',on);x.innerHTML=on?I('check',16):''})};
+$('#apf').querySelector('.acsw').onclick=e=>{const b=e.target.closest('[data-ac]');if(!b)return;APA=b.dataset.ac;accent(APA);$('#apf').querySelectorAll('[data-ac]').forEach(x=>{const on=x.dataset.ac==APA;x.setAttribute('aria-checked',on);x.innerHTML=on?I('check',16):''})};
 $('#apf').onsubmit=async e=>{e.preventDefault();try{await api('api/appearance',{brand:$('#apb').value,tagline:$('#apt').value,accent:APA});$('#ape').textContent='';toast('Appearance saved');await load()}catch(x){$('#ape').textContent=x.message}};
 $('#rf').onsubmit=async e=>{e.preventDefault();const b=e.target.querySelector('.pri');b.disabled=true;b.textContent='Saving...';
-try{await api('api/routing',{b25:$('#rb25').checked,btorrent:$('#rbt').checked,bads:$('#rba').checked,warp:$('#rw').value,wsites:$('#rs').value});$('#re').textContent='';toast('Routing saved');await load();st()}catch(x){$('#re').textContent=x.message}b.disabled=false;b.textContent='Save'};
+try{await api('api/routing',{b25:$('#rb25').checked,btorrent:$('#rtor').checked,bads:$('#rba').checked,warp:$('#rw').value,wsites:$('#rs').value});$('#re').textContent='';toast('Routing saved');await load();st()}catch(x){$('#re').textContent=x.message}b.disabled=false;b.textContent='Save'};
 if($('#wr'))$('#wr').onclick=async()=>{if(!confirm('Remove the WARP account and turn WARP off?'))return;try{await api('api/warp-reset');toast('WARP removed');await load();st()}catch(x){$('#re').textContent=x.message}};
 const ab=()=>({autodel:$('#ad').value,tgtoken:$('#at').value,tgchat:$('#ac').value,health:$('#ah').checked,report:$('#ar').checked,rhour:$('#arh').value,tgbackup:$('#abk').checked,tgshare:$('#ash').checked,tgib:$('#aib').checked});
 $('#afb').onclick=async()=>{const b=$('#afb');b.disabled=true;try{await api('api/tg-backup');$('#ae').textContent='';toast('Backup sent to Telegram')}catch(x){$('#ae').textContent=x.message}b.disabled=false};
@@ -8102,7 +8169,7 @@ details summary{cursor:pointer;font-weight:600;padding:4px 0}details[open] summa
 </style><style id="acs"></style></head><body>
 <div class="w" id="app"></div><p style="text-align:center;margin:0 0 8px"><button type="button" class="btn" id="lgu" data-nt style="font-size:13px">🌐 <span id="lgn"></span></button></p><p style="text-align:center;font-size:12px;color:var(--m);margin:0 0 30px">Powered by <a href="https://github.com/chaliraza777/ReXUI" target="_blank" rel="noopener" style="color:var(--m)">ReXUI</a></p>
 <div id="qrm" hidden><div class="card"><div class="cbh"><b id="qrt"></b><button class="btn" id="qrx">Close</button></div><div class="qr" id="qrs"></div></div></div>
-<script src="/i18n.js?v=2.1.16"></script>
+<script src="/i18n.js?v=2.1.17"></script>
 <script src="/qr.js"></script>
 <script>
 const U=__DATA__;
@@ -8599,7 +8666,7 @@ hr(){ echo -e "${D}  ───────────────────�
 info(){
   . $CF; local U H
   U=$(url)
-  echo -e "${W}  ReXUI v2.1.16 · Current Settings${N}"; hr
+  echo -e "${W}  ReXUI v2.1.17 · Current Settings${N}"; hr
   kv "Panel user" "$(python3 $PY user) ${D}(hash only, option 4 sets a new one)${N}"
   kv "Panel port" "$PANEL_PORT"
   kv "Web path" "/$WEB_PATH/"
@@ -8799,7 +8866,12 @@ upd(){
   local f=/root/install.sh
   if [ -n "$UPDATE_URL" ]; then
     echo "Downloading the latest installer..."
-    curl -fsSL --http1.1 --retry 5 "$UPDATE_URL" -o /tmp/rexui-install.sh && f=/tmp/rexui-install.sh || { echo "Download failed"; return; }
+    if grep -q "fetch-update" "$PY" 2>/dev/null; then
+      # signed update: the installer is run only if its signature is right
+      python3 $PY fetch-update /tmp/rexui-install.sh && f=/tmp/rexui-install.sh || { echo "Not updated."; return; }
+    else
+      curl -fsSL --http1.1 --retry 5 "$UPDATE_URL" -o /tmp/rexui-install.sh && f=/tmp/rexui-install.sh || { echo "Download failed"; return; }
+    fi
   else
     echo "Upload the new install.sh to the server first."
     read -rp "Path to the new installer [$f]: " x; f=${x:-$f}
@@ -8913,7 +8985,7 @@ ms(){ echo -e "${B}├───────────────────�
 while true; do
   clear
   echo -e "${B}╔══════════════════════════════════════════════════╗${N}"
-  printf "${B}║${N}  ${W}%-30s${N}${D}%18s${N}${B}║${N}\n" "ReXUI Panel Management Script" "v2.1.16 "
+  printf "${B}║${N}  ${W}%-30s${N}${D}%18s${N}${B}║${N}\n" "ReXUI Panel Management Script" "v2.1.17 "
   echo -e "${B}╚══════════════════════════════════════════════════╝${N}"
   echo -e "${B}┌──────────────────────────────────────────────────┐${N}"
   mi 0 "Exit Script"; ms

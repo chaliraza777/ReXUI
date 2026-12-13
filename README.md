@@ -8,7 +8,7 @@
 
 **One panel for SSH, V2Ray, OpenVPN, UDP Custom, WireGuard and DNS tunnels, with a one-file installer.<br>Everything on port 443 and 80.**
 
-![version](https://img.shields.io/badge/version-2.1.16-1677ff) ![license](https://img.shields.io/badge/license-GPL--3.0-16a34a) ![os](https://img.shields.io/badge/Ubuntu%20%7C%20Debian-x86__64%20%7C%20arm64-6b7385)
+![version](https://img.shields.io/badge/version-2.1.17-1677ff) ![license](https://img.shields.io/badge/license-GPL--3.0-16a34a) ![os](https://img.shields.io/badge/Ubuntu%20%7C%20Debian-x86__64%20%7C%20arm64-6b7385)
 
 </div>
 
@@ -49,7 +49,12 @@ At the end it prints the **panel link, login and the ports to open**. Save them.
 
 ---
 
-## What's new in 2.1.16
+## What's new in 2.1.17
+
+- **Signed updates:** every release is signed (Ed25519). The panel and the menu run an update only if its signature is right, so a fake update can never reach your server.
+- **Fixed:** the "Block torrent" checkbox and the Appearance colours.
+
+## From 2.1.16
 
 - **Gaming fixed (PUBG Mobile, Free Fire, COD, MLBB…):** game traffic is no longer mistaken for torrent and blocked, quiet lobby / matchmaking UDP is no longer dropped (longer UDP timeouts, Hysteria2 180s), bigger UDP buffers for less packet loss, and game servers are never blocked by the ads filter
 - **Torrent block is now off by default.** This update turns it off once on every panel and sets the performance mode to **Low ping**. Change either in Settings any time: your choice is kept in every later update

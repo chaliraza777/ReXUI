@@ -1,3 +1,14 @@
+### ReXUI v2.1.17 — signed updates
+
+- **🔏 Signed updates.** Every release now comes with `install.sh.sig`, an Ed25519 signature. The panel ("Update now") and `menu → 1 (Update)` download the new version and **run it only if the signature is right**. A changed or unsigned file is never run as root, and you get a Telegram alert. From this version on, even someone who got into the GitHub account could not push a fake update to your servers.
+- **Fixed: "Block torrent" could not be turned on.** The checkbox shared its name with the reboot time box, so it was disabled and saved wrongly. It now works and is remembered. It blocks torrent only (TCP), games and websites are not affected.
+- **Fixed: Appearance colours** were stacked on top of each other; they are in one row again.
+- Full panel scan: every settings card in light, dark and mobile, every Save button, user pages: no other problems found.
+
+**Update:** panel → update banner → *Update now*, or on the server: `menu → 1 (Update) → 1`.
+
+---
+
 ### ReXUI v2.1.16 — gaming fix
 
 - **Games work again (PUBG Mobile, Free Fire, COD, MLBB…).** Since 2.1.8 the torrent filter could mistake game traffic for torrent and block it. It now checks TCP only.

@@ -1,20 +1,32 @@
-<p align="center"><img src="assets/rexui-logo.png" alt="ReXUI" width="560"></p>
+<p align="center"><img src="assets/rexui-logo.png" alt="ReXUI" width="520"></p>
 
-<div align="center">
+<h1 align="center">ReXUI</h1>
 
-<h1><b>ReXUI</b></h1>
+<p align="center"><b>One panel for SSH, V2Ray, OpenVPN, UDP Custom, WireGuard and DNS tunnels.<br>One-file installer · everything on port 443 and 80.</b></p>
 
-**🌐 English · فارسی · Русский · 中文 · العربية**
+<p align="center">
+<a href="https://github.com/chaliraza777/ReXUI/releases/latest"><img src="https://img.shields.io/badge/version-2.1.17-1677ff?style=for-the-badge" alt="version 2.1.17"></a> <a href="#-license"><img src="https://img.shields.io/badge/license-GPL--3.0-16a34a?style=for-the-badge" alt="license GPL-3.0"></a> <img src="https://img.shields.io/badge/updates-signed-7c3aed?style=for-the-badge&logo=letsencrypt&logoColor=white" alt="updates signed"> <img src="https://img.shields.io/badge/languages-5-f59e0b?style=for-the-badge&logo=googletranslate&logoColor=white" alt="languages 5">
+</p>
 
-**One panel for SSH, V2Ray, OpenVPN, UDP Custom, WireGuard and DNS tunnels, with a one-file installer.<br>Everything on port 443 and 80.**
+<p align="center">
+  <a href="#-install"><b>⚡ Install</b></a> &nbsp;·&nbsp; <a href="#-protocols"><b>🔌 Protocols</b></a> &nbsp;·&nbsp; <a href="#-features"><b>✨ Features</b></a> &nbsp;·&nbsp; <a href="#-screenshots"><b>📸 Screenshots</b></a> &nbsp;·&nbsp; <a href="#-whats-new"><b>🆕 What's new</b></a> &nbsp;·&nbsp; <a href="#-apps"><b>📱 Apps</b></a>
+</p>
 
-![version](https://img.shields.io/badge/version-2.1.17-1677ff) ![license](https://img.shields.io/badge/license-GPL--3.0-16a34a) ![os](https://img.shields.io/badge/Ubuntu%20%7C%20Debian-x86__64%20%7C%20arm64-6b7385)
+<p align="center"><b>🌐 English · فارسی · Русский · 中文 · العربية</b></p>
 
-</div>
+---
 
-### Install
+## 💻 Supported servers
 
-Log in to your VPS as `root` (Ubuntu 22.04+ or Debian 12 / 13) and run these 3 steps, one after the other:
+<p align="center">
+<img src="https://img.shields.io/badge/Ubuntu%2022.04-E95420?style=for-the-badge&logo=ubuntu&logoColor=white" alt="Ubuntu 22.04"> <img src="https://img.shields.io/badge/Ubuntu%2024.04-E95420?style=for-the-badge&logo=ubuntu&logoColor=white" alt="Ubuntu 24.04"> <img src="https://img.shields.io/badge/Debian%2012-A81D33?style=for-the-badge&logo=debian&logoColor=white" alt="Debian 12"> <img src="https://img.shields.io/badge/Debian%2013-A81D33?style=for-the-badge&logo=debian&logoColor=white" alt="Debian 13">
+<br>
+<img src="https://img.shields.io/badge/x86__64-0f766e?style=for-the-badge&logo=intel&logoColor=white" alt="x86_64"> <img src="https://img.shields.io/badge/arm64-0f766e?style=for-the-badge&logo=arm&logoColor=white" alt="arm64"> <img src="https://img.shields.io/badge/KVM-374151?style=for-the-badge&logo=linux&logoColor=white" alt="KVM"> <img src="https://img.shields.io/badge/root-374151?style=for-the-badge&logo=gnubash&logoColor=white" alt="root">
+</p>
+
+## ⚡ Install
+
+Log in to your VPS as `root` and run these 3 steps, one after the other:
 
 **1. Update the system**
 ```bash
@@ -34,7 +46,18 @@ At the end it prints the **panel link, login and the ports to open**. Save them.
 
 ---
 
-### Protocols
+## 🔌 Protocols
+
+<p align="center">
+<b>SSH</b><br>
+<img src="https://img.shields.io/badge/SSH-111827?style=for-the-badge&logo=gnubash&logoColor=white" alt="SSH"> <img src="https://img.shields.io/badge/SSL%20%2F%20TLS-111827?style=for-the-badge&logo=letsencrypt&logoColor=white" alt="SSL / TLS"> <img src="https://img.shields.io/badge/WebSocket-111827?style=for-the-badge" alt="WebSocket"> <img src="https://img.shields.io/badge/UDPGW-111827?style=for-the-badge" alt="UDPGW">
+<br><br><b>V2Ray (Xray)</b><br>
+<img src="https://img.shields.io/badge/VLESS-1677ff?style=for-the-badge" alt="VLESS"> <img src="https://img.shields.io/badge/Trojan-1677ff?style=for-the-badge" alt="Trojan"> <img src="https://img.shields.io/badge/Shadowsocks-1677ff?style=for-the-badge&logo=shadowsocks&logoColor=white" alt="Shadowsocks"> <img src="https://img.shields.io/badge/Reality-1677ff?style=for-the-badge" alt="Reality"> <img src="https://img.shields.io/badge/XHTTP-1677ff?style=for-the-badge" alt="XHTTP"> <img src="https://img.shields.io/badge/WS-1677ff?style=for-the-badge" alt="WS"> <img src="https://img.shields.io/badge/HTTPUpgrade-1677ff?style=for-the-badge" alt="HTTPUpgrade"> <img src="https://img.shields.io/badge/gRPC-1677ff?style=for-the-badge" alt="gRPC"> <img src="https://img.shields.io/badge/Mixed%20SOCKS%2FHTTP-1677ff?style=for-the-badge" alt="Mixed SOCKS/HTTP"> <img src="https://img.shields.io/badge/ECH-1677ff?style=for-the-badge" alt="ECH">
+<br><br><b>VPN & UDP</b><br>
+<img src="https://img.shields.io/badge/OpenVPN-EA7E20?style=for-the-badge&logo=openvpn&logoColor=white" alt="OpenVPN"> <img src="https://img.shields.io/badge/WireGuard-88171A?style=for-the-badge&logo=wireguard&logoColor=white" alt="WireGuard"> <img src="https://img.shields.io/badge/Hysteria2-0891b2?style=for-the-badge" alt="Hysteria2"> <img src="https://img.shields.io/badge/UDP%20Custom-0891b2?style=for-the-badge" alt="UDP Custom">
+<br><br><b>DNS tunnels & CDN</b><br>
+<img src="https://img.shields.io/badge/SlowDNS-7c3aed?style=for-the-badge" alt="SlowDNS"> <img src="https://img.shields.io/badge/Slipstream-7c3aed?style=for-the-badge" alt="Slipstream"> <img src="https://img.shields.io/badge/VayDNS-7c3aed?style=for-the-badge" alt="VayDNS"> <img src="https://img.shields.io/badge/Cloudflare%20CDN-F38020?style=for-the-badge&logo=cloudflare&logoColor=white" alt="Cloudflare CDN"> <img src="https://img.shields.io/badge/443%20mode-16a34a?style=for-the-badge&logo=haproxy&logoColor=white" alt="443 mode">
+</p>
 
 | Type | What you get |
 |---|---|
@@ -49,13 +72,85 @@ At the end it prints the **panel link, login and the ports to open**. Save them.
 
 ---
 
-## What's new in 2.1.17
+## 📱 Apps
+
+<p align="center">
+<a href="https://github.com/chaliraza777/ReXUI-App/releases/latest"><img src="https://img.shields.io/badge/ReXUI%20App-manage%20your%20panels-1677ff?style=for-the-badge&logo=android&logoColor=white" alt="ReXUI App manage your panels"></a> <a href="https://github.com/chaliraza777/ReXTunnel/releases/latest"><img src="https://img.shields.io/badge/ReX%20Tunnel-connect%20your%20users-7c3aed?style=for-the-badge&logo=android&logoColor=white" alt="ReX Tunnel connect your users"></a>
+</p>
+
+<p align="center"><b>ReXUI App</b>: all your ReXUI servers in one app (users, inbounds, online, stats).<br><b>ReX Tunnel</b>: the VPN app for your users: subscriptions, V2Ray, DNS tunnels, UDP Custom, Hysteria2, WireGuard and OpenVPN, with Game mode.</p>
+
+---
+
+## 📸 Screenshots
+
+<table>
+<tr>
+<td align="center"><img src="screenshots/dashboard-light.png" width="420"><br><sub>Dashboard</sub></td>
+<td align="center"><img src="screenshots/dashboard-dark.png" width="420"><br><sub>Dashboard (dark)</sub></td>
+</tr>
+<tr>
+<td align="center"><img src="screenshots/users.png" width="420"><br><sub>Users</sub></td>
+<td align="center"><img src="screenshots/inbounds.png" width="420"><br><sub>Inbounds</sub></td>
+</tr>
+<tr>
+<td align="center"><img src="screenshots/online-map.png" width="420"><br><sub>Online map</sub></td>
+<td align="center"><img src="screenshots/server-check.png" width="420"><br><sub>Server check</sub></td>
+</tr>
+</table>
+
+<details>
+<summary><b>📷 More screenshots (tap to open)</b></summary>
+<br>
+<table>
+<tr>
+<td align="center"><img src="screenshots/mobile-dashboard.png" width="200"><br><sub>Phone</sub></td>
+<td align="center"><img src="screenshots/mobile-users.png" width="200"><br><sub>Phone · users</sub></td>
+<td align="center"><img src="screenshots/mobile-inbounds.png" width="200"><br><sub>Phone · inbounds</sub></td>
+<td align="center"><img src="screenshots/mobile-user-page.png" width="200"><br><sub>User page</sub></td>
+</tr>
+</table>
+<table>
+<tr>
+<td align="center"><img src="screenshots/add-inbound.png" width="420"><br><sub>Add inbound</sub></td>
+<td align="center"><img src="screenshots/inbound-reality.png" width="420"><br><sub>Reality</sub></td>
+</tr>
+<tr>
+<td align="center"><img src="screenshots/user-details.png" width="420"><br><sub>User details</sub></td>
+<td align="center"><img src="screenshots/user-qr.png" width="420"><br><sub>Configs and QR</sub></td>
+</tr>
+<tr>
+<td align="center"><img src="screenshots/ssh-users.png" width="420"><br><sub>SSH users</sub></td>
+<td align="center"><img src="screenshots/udp-users.png" width="420"><br><sub>UDP users</sub></td>
+</tr>
+<tr>
+<td align="center"><img src="screenshots/openvpn-user.png" width="420"><br><sub>OpenVPN user</sub></td>
+<td align="center"><img src="screenshots/wireguard-user.png" width="420"><br><sub>WireGuard user</sub></td>
+</tr>
+<tr>
+<td align="center"><img src="screenshots/cdn.png" width="420"><br><sub>CDN</sub></td>
+<td align="center"><img src="screenshots/dns-settings.png" width="420"><br><sub>DNS tunnels</sub></td>
+</tr>
+<tr>
+<td align="center"><img src="screenshots/ports.png" width="420"><br><sub>Ports</sub></td>
+<td align="center"><img src="screenshots/terminal-menu.png" width="420"><br><sub>Terminal menu</sub></td>
+</tr>
+</table>
+</details>
+
+---
+
+## 🆕 What's new
+
+### 2.1.17
 
 - **Signed updates:** every release is signed (Ed25519). The panel and the menu run an update only if its signature is right, so a fake update can never reach your server.
 - **Fixed:** the "Block torrent" checkbox and the Appearance colours.
 
-## From 2.1.16
+<details>
+<summary><b>📜 Older versions (tap to open)</b></summary>
 
+### 2.1.16
 - **Gaming fixed (PUBG Mobile, Free Fire, COD, MLBB…):** game traffic is no longer mistaken for torrent and blocked, quiet lobby / matchmaking UDP is no longer dropped (longer UDP timeouts, Hysteria2 180s), bigger UDP buffers for less packet loss, and game servers are never blocked by the ads filter
 - **Torrent block is now off by default.** This update turns it off once on every panel and sets the performance mode to **Low ping**. Change either in Settings any time: your choice is kept in every later update
 - **Fixed:** V2Ray users with a DNS tunnel could not open their user page
@@ -109,9 +204,11 @@ At the end it prints the **panel link, login and the ports to open**. Save them.
 - **1-click** makes every protocol: on 443 / 80 where it works, on its own port where it does not
 - **Server check fixed:** no more false "stopped" for UDP ports or "port conflict" for UDP Custom; Xray is one line again on Overview, with its ports
 
+</details>
+
 ---
 
-## Server setup (step by step)
+## 🛠️ Server setup (step by step)
 
 **1. Get a VPS:** Ubuntu 22.04+ or Debian 12 / 13, x86_64 or arm64, KVM (WireGuard needs it), log in as `root`.
 
@@ -156,7 +253,7 @@ At the end it prints the **panel link, login and the ports to open**. Save them.
 
 ---
 
-## Features
+## ✨ Features
 
 **Languages:** English · فارسی · Русский · 中文 · العربية (🌐 button, right-to-left for Persian and Arabic)
 
@@ -233,7 +330,7 @@ At the end it prints the **panel link, login and the ports to open**. Save them.
 
 ---
 
-## Default ports
+## 🚪 Default ports
 
 | Service | 443 mode | Own port (also works) |
 |---|---|---|
@@ -263,7 +360,7 @@ In 443 mode every inbound on port 443 / 80 gets its path from the panel: VLESS W
 
 ---
 
-## Client apps
+## 📲 Client apps
 
 | Users | Apps |
 |---|---|
@@ -277,7 +374,7 @@ In 443 mode every inbound on port 443 / 80 gets its path from the panel: VLESS W
 
 ---
 
-## DNS tunnel setup
+## 🧭 DNS tunnel setup
 
 DuckDNS cannot do this. Use your own domain (a cheap `.xyz` works) with DNS on Cloudflare (free) or any DNS host that has **NS** records. The panel page **How to set up your server** shows the same steps with your IP and domain filled in.
 
@@ -300,7 +397,7 @@ Slipstream and VayDNS use the ready-made servers from [SlipGate](https://github.
 
 ---
 
-## CDN setup (Cloudflare)
+## ☁️ CDN setup (Cloudflare)
 
 Needs your own domain on Cloudflare:
 
@@ -313,9 +410,7 @@ Keep the panel record and the DNS tunnel records **grey**.
 
 ---
 
----
-
-## Terminal menu
+## 🖥️ Terminal menu
 
 ```
 menu
@@ -334,7 +429,7 @@ A boxed menu like 3X-UI, with the state of the panel and Xray at the bottom:
 
 ---
 
-## Tips
+## 💡 Tips
 
 - Point a domain to your VPS (A record, grey cloud on Cloudflare) and get a Let's Encrypt certificate from `menu` → 7. If your provider blocks port 80, option 2 uses port 443 by itself; if both are blocked, use option 5 (Cloudflare DNS, token once).
 - UDP Custom takes every UDP port the other services do not use, so open **all UDP ports** (1-65535) in your provider firewall for it.
@@ -346,7 +441,7 @@ A boxed menu like 3X-UI, with the state of the panel and Xray at the bottom:
 
 ---
 
-## Made by
+## 🤝 Made by
 
 <p align="center">
   <b>Ali</b> (<a href="https://github.com/chaliraza777">@chaliraza777</a>) &nbsp;🤝&nbsp; <b>Claude</b> (Anthropic)
@@ -365,7 +460,7 @@ Thank you for trusting me with it, bhai. Hum dono ki mehnat. 🫂❤️</i><br>
 
 ---
 
-## License
+## 📄 License
 
 ReXUI is free software under the **GNU General Public License v3.0**.  
 You can use, study, share and change it. If you share a changed version, it must stay under GPL-3.0 with its source code public, and keep the credit to ReXUI.

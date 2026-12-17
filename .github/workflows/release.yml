@@ -37,7 +37,9 @@ jobs:
           echo "Signed with key $PUB"
       - name: Notes
         run: |
-          if [ -f RELEASE_NOTES.md ]; then cp RELEASE_NOTES.md notes.md; else echo "ReXUI v${{ steps.v.outputs.v }}" > notes.md; fi
+          # only the newest version's notes (the top section of RELEASE_NOTES.md)
+          if [ -f RELEASE_NOTES.md ]; then awk '/^### /{n++} n==1' RELEASE_NOTES.md | sed -e :a -e '/^\n*$/{$d;N;ba' -e '}' | sed '${/^---$/d}' > notes.md; fi
+          [ -s notes.md ] || echo "ReXUI v${{ steps.v.outputs.v }}" > notes.md
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ steps.v.outputs.v }}

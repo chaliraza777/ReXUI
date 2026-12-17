@@ -9,10 +9,17 @@
 </p>
 
 <p align="center">
-  <a href="#-install"><b>⚡ Install</b></a> &nbsp;·&nbsp; <a href="#-protocols"><b>🔌 Protocols</b></a> &nbsp;·&nbsp; <a href="#-features"><b>✨ Features</b></a> &nbsp;·&nbsp; <a href="#-screenshots"><b>📸 Screenshots</b></a> &nbsp;·&nbsp; <a href="#-whats-new"><b>🆕 What's new</b></a> &nbsp;·&nbsp; <a href="#-apps"><b>📱 Apps</b></a>
+  <a href="#-install"><b>⚡ Install</b></a> &nbsp;·&nbsp; <a href="#-protocols"><b>🔌 Protocols</b></a> &nbsp;·&nbsp; <a href="#-features"><b>✨ Features</b></a> &nbsp;·&nbsp; <a href="#-screenshots"><b>📸 Screenshots</b></a> &nbsp;·&nbsp; <a href="#-whats-new"><b>🆕 What's new</b></a> &nbsp;·&nbsp; <a href="#-rex-family"><b>🧩 ReX family</b></a>
 </p>
 
 <p align="center"><b>🌐 English · فارسی · Русский · 中文 · العربية</b></p>
+
+
+<p align="center">
+<a href="https://github.com/chaliraza777/ReXUI"><img src="https://img.shields.io/badge/ReXUI%20Panel-server%20panel-16a34a?style=for-the-badge&logo=linux&logoColor=white" alt="ReXUI Panel"></a>
+<a href="https://github.com/chaliraza777/ReXUI-App"><img src="https://img.shields.io/badge/ReXUI%20App-manage%20panels-1677ff?style=for-the-badge&logo=android&logoColor=white" alt="ReXUI App"></a>
+<a href="https://github.com/chaliraza777/ReXTunnel"><img src="https://img.shields.io/badge/ReX%20Tunnel-VPN%20for%20users-7c3aed?style=for-the-badge&logo=android&logoColor=white" alt="ReX Tunnel"></a>
+</p>
 
 ---
 
@@ -72,13 +79,15 @@ At the end it prints the **panel link, login and the ports to open**. Save them.
 
 ---
 
-## 📱 Apps
+## 🧩 ReX family
 
 <p align="center">
-<a href="https://github.com/chaliraza777/ReXUI-App/releases/latest"><img src="https://img.shields.io/badge/ReXUI%20App-manage%20your%20panels-1677ff?style=for-the-badge&logo=android&logoColor=white" alt="ReXUI App manage your panels"></a> <a href="https://github.com/chaliraza777/ReXTunnel/releases/latest"><img src="https://img.shields.io/badge/ReX%20Tunnel-connect%20your%20users-7c3aed?style=for-the-badge&logo=android&logoColor=white" alt="ReX Tunnel connect your users"></a>
+<a href="https://github.com/chaliraza777/ReXUI"><img src="https://img.shields.io/badge/ReXUI%20Panel-server%20panel-16a34a?style=for-the-badge&logo=linux&logoColor=white" alt="ReXUI Panel"></a>
+<a href="https://github.com/chaliraza777/ReXUI-App"><img src="https://img.shields.io/badge/ReXUI%20App-manage%20panels-1677ff?style=for-the-badge&logo=android&logoColor=white" alt="ReXUI App"></a>
+<a href="https://github.com/chaliraza777/ReXTunnel"><img src="https://img.shields.io/badge/ReX%20Tunnel-VPN%20for%20users-7c3aed?style=for-the-badge&logo=android&logoColor=white" alt="ReX Tunnel"></a>
 </p>
 
-<p align="center"><b>ReXUI App</b>: all your ReXUI servers in one app (users, inbounds, online, stats).<br><b>ReX Tunnel</b>: the VPN app for your users: subscriptions, V2Ray, DNS tunnels, UDP Custom, Hysteria2, WireGuard and OpenVPN, with Game mode.</p>
+<p align="center"><b>ReXUI Panel</b>: one-file VPS panel for SSH, V2Ray, OpenVPN, UDP, WireGuard and DNS tunnels.<br><b>ReXUI App</b>: all your ReXUI servers in one Android app (users, online, alerts, backups).<br><b>ReX Tunnel</b>: the VPN app for your users: subscriptions, V2Ray, DNS tunnels, UDP Custom, Hysteria2, WireGuard and OpenVPN, with Game mode.</p>
 
 ---
 

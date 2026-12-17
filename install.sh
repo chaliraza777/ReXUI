@@ -1,5 +1,5 @@
 #!/bin/bash
-# ReXUI v2.1.18 installer
+# ReXUI v2.1.19 installer
 # Self-hosted SSH + Xray panel: SSH, SSL, SSH WebSocket (+TLS), UDPGW, Xray (VLESS XHTTP TLS / TCP TLS / Reality / XHTTP, Trojan), OpenVPN (TCP + HTTP proxy), Hysteria2 (UDP), WireGuard, DNS tunnel (dnstt) + V2Ray,
 # web panel with users, subscriptions, data and device limits, Telegram alerts, backups, 2FA, and a terminal menu.
 # Copyright (C) 2026 Ali (chaliraza777) · https://github.com/chaliraza777/ReXUI
@@ -556,7 +556,7 @@ cat > /opt/tunnel-panel/panel.py <<'PANELPY'
 # License: GNU GPL v3 with additional terms under section 7(b) (see NOTICE): keep this copyright line,
 # the "Powered by ReXUI" link in the panel, and say that a modified version is based on ReXUI.
 # ReXUI panel: one user = SSH + Xray (VLESS), subscription, GB limit, device limit, monthly reset, online/kick, backup/restore
-import os,sys,re,json,time,hmac,hashlib,secrets,ssl,shutil,socket,subprocess as sp,threading,datetime,pwd,platform,uuid,base64,html,ipaddress,http.server,urllib.request
+import os,sys,re,json,time,copy,hmac,hashlib,secrets,ssl,shutil,socket,subprocess as sp,threading,datetime,pwd,platform,uuid,base64,html,ipaddress,http.server,urllib.request
 from urllib.parse import quote,unquote,parse_qs
 from http.server import ThreadingHTTPServer,BaseHTTPRequestHandler
 T='/etc/tunnel'; CONF=T+'/config'; LOGIN=T+'/panel.json'; UDB=T+'/users.json'; SETF=T+'/settings.json'; OLDDB='/etc/tunnel-users'
@@ -586,12 +586,16 @@ def run(*a,inp=None,t=40):
         if len(a)>1 and a[0]=='systemctl' and a[1] in ('start','stop','restart','reload','enable','disable','kill'):
             try: _UNC[1]=None; XUPC[0]=0              # service state is kept a few seconds: read it again
             except NameError: pass
+        if a and a[0] in ('useradd','userdel','usermod'):
+            try: _UIDC[0]=0                           # Linux users changed: uid cache is stale
+            except NameError: pass
 def log(*a): print(*a,flush=True)
 class Err(Exception): pass
 def today(): return datetime.date.today().isoformat()
 def wjson(path,obj,mode=0o600):
     tmp=path+'.tmp'
-    with open(tmp,'w') as f: json.dump(obj,f,indent=1)
+    t=json.dumps(obj,indent=1)
+    with open(tmp,'w') as f: f.write(t)
     os.chmod(tmp,mode); os.replace(tmp,path)
 
 # ---------- login ----------
@@ -638,13 +642,17 @@ def curuser():
     except Exception: return ''
 
 # ---------- settings ----------
+_SLC=[None,{}]
 def sload():
     s={'addr':'','sni':'','host':'','path':'/vless','wspath':'/vws','rsni':'www.microsoft.com','rpriv':'','rpub':'','rsid':'',
        'btorrent':False,'bads':False,'warp':'off','wsites':'geosite:google,geosite:openai,geosite:netflix',
        'b25':True,'autodel':0,'tgtoken':'','tgchat':'','tgbkpass':'','brand':'','tagline':'','accent':'teal',
        'health':True,'report':False,'rhour':9,'tgbackup':False,'reboot':'off','rbday':0,'rbtime':'04:00','announce':'','cname':'{user}-{proto}','flag':'','autoclean':True,'rports':{},'fsite':'off','ftitle':'','xauto':False,'rxchk':True,'ddns_dom':'','ddns_tok':'','ovhost':'','dns_ns':'','slip_ns':'','vay_ns':'','hy_bw':0,'cdn_dom':'','cdn_addr':'','perf':'latency','h443':True,
        'tgshare':False,'tgib':True,'pfix':False,'m2116':False,'jsub':True,'jfrag':True,'jpk':'tlshello','jlen':'100-200','jint':'10-20','jnoise':False,'jmux':True,'rdns':'cloudflare','rdns_c':'','bn_on':False,'bn_msg':'','bn_name':'','bn_link':''}
-    try: s.update({k:v for k,v in json.loads(rd(SETF)).items() if k in s})
+    try:
+        st=os.stat(SETF); k=(st.st_mtime_ns,st.st_size,st.st_ino)
+        if _SLC[0]!=k: _SLC[1]=json.loads(rd(SETF)); _SLC[0]=k   # parsed once per change, not 100+ times a minute
+        s.update({k_:copy.deepcopy(v) for k_,v in _SLC[1].items() if k_ in s})
     except Exception: pass
     return s
 HOSTRE=re.compile(r'(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)*[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?|\d{1,3}(?:\.\d{1,3}){3}')
@@ -999,8 +1007,9 @@ def uload_ro():
     return _URO[1]
 def usave(us):
     tmp=UDB+'.tmp'
-    with open(tmp,'w') as f: json.dump(us,f,separators=(',',':'))
-    os.chmod(tmp,0o600); os.replace(tmp,UDB); _URO[0]=None
+    t=json.dumps(us,separators=(',',':'))   # one write: much faster than json.dump's many small writes
+    with open(tmp,'w') as f: f.write(t)
+    os.chmod(tmp,0o600); os.replace(tmp,UDB); _URO[0]=None; _UIDC[0]=0   # users changed: uid cache too
 KINDS=('v2ray','ssh','both','ovpn','hy2','dns','wg')
 def kind(u): return u.get('kind') or 'both'
 def hasx(u): return kind(u) in ('v2ray','both')
@@ -2272,9 +2281,17 @@ def xray_ports():
 # ---------- SSH traffic (iptables owner/connmark) ----------
 FAM=['iptables']+(['ip6tables'] if shutil.which('ip6tables') else []); CH=('REXUI_OUT','REXUI_IN'); RUIDS=[None]
 def ipt(f,*a): return run(f,'-w','-t','mangle',*a)
+_UIDC=[0,{}]
 def uidof(n):
-    try: return pwd.getpwnam(n).pw_uid
-    except KeyError: return None
+    """Linux uid of an SSH user. Cached for 60 s: ssh_rules() asks for every user every 10 s,
+    and pwd lookups of hundreds of users each time cost real CPU on busy servers."""
+    now=time.time()
+    if now-_UIDC[0]>60: _UIDC[0]=now; _UIDC[1]={}
+    c=_UIDC[1]
+    if n not in c:
+        try: c[n]=pwd.getpwnam(n).pw_uid
+        except KeyError: c[n]=None
+    return c[n]
 def ssh_rules(force=False):
     uids=tuple(sorted(x for x in (uidof(u['name']) for u in uload_ro()) if x))
     if uids==RUIDS[0] and not force: return
@@ -2455,7 +2472,7 @@ def xray_restart_later(n):
 def xray_apply(force=False,later=False):
     if not os.path.exists(XBIN): return
     with XLOCK:
-        s=reality_keys(); act=[u for u in uload() if ustate(u)=='active' and hasx(u)]; cl=[{'id':u['uuid'],'email':u['name'],'level':0} for u in act]
+        s=reality_keys(); act=[u for u in uload_ro() if ustate(u)=='active' and hasx(u)]; cl=[{'id':u['uuid'],'email':u['name'],'level':0} for u in act]
         c,k=CD+'/xray.crt',CD+'/xray.key'
         if not (os.path.exists(c) and os.path.exists(k)): c,k=XSC,XSK
         cert={'certificates':[{'certificateFile':XD+'/cert.crt','keyFile':XD+'/key.key'}]}
@@ -5991,7 +6008,7 @@ def rdefault(d):
     s=sload(); s['rsni']=h; wjson(SETF,s,0o600); xray_apply(); return {'ok':1}
 
 # ---------- ReXUI new version check (GitHub, every 6 hours) ----------
-RXVER='2.1.18'; RXURL=os.environ.get('REXUI_UPURL','https://raw.githubusercontent.com/chaliraza777/ReXUI/main/install.sh'); RXUPF=T+'/rxup.json'; RXUP={'latest':'','t':0}
+RXVER='2.1.19'; RXURL=os.environ.get('REXUI_UPURL','https://raw.githubusercontent.com/chaliraza777/ReXUI/main/install.sh'); RXUPF=T+'/rxup.json'; RXUP={'latest':'','t':0}
 def vtup(v): return tuple(int(x) for x in re.findall(r'\d+',v)[:3])
 # ---------- signed updates ----------
 # Every release has install.sh.sig: an Ed25519 signature made by GitHub Actions with the ReXUI update key.
@@ -7012,15 +7029,15 @@ a.btn{text-decoration:none;color:var(--t)}a.btn.pri{color:#fff}
 <label for="lp">Password</label><div class="fi"><span data-i="lock"></span><input id="lp" type="password" autocomplete="current-password"><button type="button" class="ib" id="lpe" aria-label="Show password"></button></div>
 <div id="lcw" hidden><label for="lc">6-digit code from your authenticator app</label><div class="fi"><span data-i="shield"></span><input id="lc" inputmode="numeric" autocomplete="one-time-code" maxlength="6"></div></div>
 <div id="capw" hidden><label for="lcap">Type the letters from the picture</label><div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><img id="capi" alt="Security check picture" width="200" height="64" style="border-radius:8px;max-width:100%"><button type="button" class="ib" id="capr" aria-label="Show a new picture"></button></div><div class="fi"><span data-i="shield"></span><input id="lcap" autocapitalize="characters" autocomplete="off" spellcheck="false" maxlength="8"></div></div>
-<div class="err" id="le" role="alert"></div><button class="btn pri lbtn">Log in</button><p class="lft">Protected panel · ReXUI v2.1.18</p></form></div>
-<div id="app" hidden><aside><div class="brand"><b class="logo blogo" aria-label="ReXUI"><span>Re</span><i>X</i><span>UI</span></b><button class="ib sxb" aria-label="Search" title="Search (/)" style="margin-left:auto"></button><button class="ib lgb" aria-label="Language" title="Language"></button><button class="ib thb" id="th" aria-label="Switch theme"></button></div><nav id="nav"></nav><button type="button" class="gdl upl" id="sbup" data-rxk></button><a class="gdl spl" href="#" data-sp="1">⚡ Speed test</a><a class="gdl" href="#" data-gd="1">How to set up your server</a><a class="gdl gapp" href="https://github.com/chaliraza777/ReXUI-App/releases/latest" target="_blank" rel="noopener">📱 ReXUI App<small class="gsub">Manage your panels with the app</small></a><a class="gdl gapp" href="https://github.com/chaliraza777/ReXTunnel/releases/latest" target="_blank" rel="noopener">🚀 ReX Tunnel<small class="gsub">To use your VPN configs</small></a><a class="pwr" href="https://github.com/chaliraza777/ReXUI" target="_blank" rel="noopener">Powered by <b>ReXUI</b> v2.1.18</a></aside>
-<main><div id="mt"><b class="logo blogo" aria-label="ReXUI"><span>Re</span><i>X</i><span>UI</span></b><button class="ib sxb" aria-label="Search"></button><button class="ib lgb" aria-label="Language" title="Language"></button><button class="ib thb" aria-label="Switch theme"></button><button class="ib" id="lo2" aria-label="Log out"></button></div><div id="cbn"></div><div class="hdr"><span class="chip" id="xs"></span><span class="ver">ReXUI v2.1.18</span><small class="m" id="upd" style="margin-left:auto"></small></div><div id="pg"></div><a class="gdl gdm spl" href="#" data-sp="1">⚡ Speed test</a><a class="gdl gdm" href="#" data-gd="1">How to set up your server</a><a class="gdl gdm gapp" href="https://github.com/chaliraza777/ReXUI-App/releases/latest" target="_blank" rel="noopener">📱 ReXUI App<small class="gsub">Manage your panels with the app</small></a><a class="gdl gdm gapp" href="https://github.com/chaliraza777/ReXTunnel/releases/latest" target="_blank" rel="noopener">🚀 ReX Tunnel<small class="gsub">To use your VPN configs</small></a><a class="pwm" href="https://github.com/chaliraza777/ReXUI" target="_blank" rel="noopener">Powered by ReXUI v2.1.18</a></main><nav id="bn" aria-label="Main"></nav></div>
+<div class="err" id="le" role="alert"></div><button class="btn pri lbtn">Log in</button><p class="lft">Protected panel · ReXUI v2.1.19</p></form></div>
+<div id="app" hidden><aside><div class="brand"><b class="logo blogo" aria-label="ReXUI"><span>Re</span><i>X</i><span>UI</span></b><button class="ib sxb" aria-label="Search" title="Search (/)" style="margin-left:auto"></button><button class="ib lgb" aria-label="Language" title="Language"></button><button class="ib thb" id="th" aria-label="Switch theme"></button></div><nav id="nav"></nav><button type="button" class="gdl upl" id="sbup" data-rxk></button><a class="gdl spl" href="#" data-sp="1">⚡ Speed test</a><a class="gdl" href="#" data-gd="1">How to set up your server</a><a class="gdl gapp" href="https://github.com/chaliraza777/ReXUI-App/releases/latest" target="_blank" rel="noopener">📱 ReXUI App<small class="gsub">Manage your panels with the app</small></a><a class="gdl gapp" href="https://github.com/chaliraza777/ReXTunnel/releases/latest" target="_blank" rel="noopener">🚀 ReX Tunnel<small class="gsub">To use your VPN configs</small></a><a class="pwr" href="https://github.com/chaliraza777/ReXUI" target="_blank" rel="noopener">Powered by <b>ReXUI</b> v2.1.19</a></aside>
+<main><div id="mt"><b class="logo blogo" aria-label="ReXUI"><span>Re</span><i>X</i><span>UI</span></b><button class="ib sxb" aria-label="Search"></button><button class="ib lgb" aria-label="Language" title="Language"></button><button class="ib thb" aria-label="Switch theme"></button><button class="ib" id="lo2" aria-label="Log out"></button></div><div id="cbn"></div><div class="hdr"><span class="chip" id="xs"></span><span class="ver">ReXUI v2.1.19</span><small class="m" id="upd" style="margin-left:auto"></small></div><div id="pg"></div><a class="gdl gdm spl" href="#" data-sp="1">⚡ Speed test</a><a class="gdl gdm" href="#" data-gd="1">How to set up your server</a><a class="gdl gdm gapp" href="https://github.com/chaliraza777/ReXUI-App/releases/latest" target="_blank" rel="noopener">📱 ReXUI App<small class="gsub">Manage your panels with the app</small></a><a class="gdl gdm gapp" href="https://github.com/chaliraza777/ReXTunnel/releases/latest" target="_blank" rel="noopener">🚀 ReX Tunnel<small class="gsub">To use your VPN configs</small></a><a class="pwm" href="https://github.com/chaliraza777/ReXUI" target="_blank" rel="noopener">Powered by ReXUI v2.1.19</a></main><nav id="bn" aria-label="Main"></nav></div>
 <div id="dt" hidden><div class="dts"><div class="dnth"><b>User details</b><button class="btn sm" id="dx" aria-label="Close">Close</button></div><div id="dtb"></div></div></div>
 <div id="md" hidden><form class="card" id="mf"></form></div>
 <div id="sxo" hidden><div class="sxp" role="dialog" aria-label="Search"><div class="fi"><span data-i="search"></span><input id="sxi" placeholder="Search users, settings, tools..." autocomplete="off" spellcheck="false" aria-label="Search"><button type="button" class="btn sm" id="sxx">Esc</button></div><div id="sxr" role="listbox"></div></div></div>
 <div id="shm" hidden><div class="card shc" role="dialog" aria-label="Share account"><div class="ct"><b>Share account</b><button class="btn sm" id="shx">Close</button></div><img id="shi" alt="Account card with QR code"><div class="mr"><button type="button" class="btn" id="shc">Copy text</button><button type="button" class="btn" id="shd">Download</button><button type="button" class="btn pri" id="shs">Share</button></div></div></div>
 <div id="qrm" hidden><div class="card qrc"><div class="ct"><b id="qrt"></b><button class="btn sm" id="qrx">Close</button></div><div id="qrs"></div><p class="note" id="qrn" style="margin-top:10px;text-align:center">Scan with v2rayNG, NekoBox or Hiddify</p></div></div>
-<script src="/i18n.js?v=2.1.18"></script>
+<script src="/i18n.js?v=2.1.19"></script>
 <script src="/qr.js"></script>
 <script>
 const ls=(k,v)=>{try{if(v===undefined)return localStorage.getItem(k);localStorage.setItem(k,v)}catch(e){return null}};
@@ -8226,7 +8243,7 @@ details summary{cursor:pointer;font-weight:600;padding:4px 0}details[open] summa
 </style><style id="acs"></style></head><body>
 <div class="w" id="app"></div><p style="text-align:center;margin:0 0 8px"><button type="button" class="btn" id="lgu" data-nt style="font-size:13px">🌐 <span id="lgn"></span></button></p><p style="text-align:center;font-size:12px;color:var(--m);margin:0 0 30px">Powered by <a href="https://github.com/chaliraza777/ReXUI" target="_blank" rel="noopener" style="color:var(--m)">ReXUI</a></p>
 <div id="qrm" hidden><div class="card"><div class="cbh"><b id="qrt"></b><button class="btn" id="qrx">Close</button></div><div class="qr" id="qrs"></div></div></div>
-<script src="/i18n.js?v=2.1.18"></script>
+<script src="/i18n.js?v=2.1.19"></script>
 <script src="/qr.js"></script>
 <script>
 const U=__DATA__;
@@ -8726,7 +8743,7 @@ hr(){ echo -e "${D}  ───────────────────�
 info(){
   . $CF; local U H
   U=$(url)
-  echo -e "${W}  ReXUI v2.1.18 · Current Settings${N}"; hr
+  echo -e "${W}  ReXUI v2.1.19 · Current Settings${N}"; hr
   kv "Panel user" "$(python3 $PY user) ${D}(hash only, option 4 sets a new one)${N}"
   kv "Panel port" "$PANEL_PORT"
   kv "Web path" "/$WEB_PATH/"
@@ -9045,7 +9062,7 @@ ms(){ echo -e "${B}├───────────────────�
 while true; do
   clear
   echo -e "${B}╔══════════════════════════════════════════════════╗${N}"
-  printf "${B}║${N}  ${W}%-30s${N}${D}%18s${N}${B}║${N}\n" "ReXUI Panel Management Script" "v2.1.18 "
+  printf "${B}║${N}  ${W}%-30s${N}${D}%18s${N}${B}║${N}\n" "ReXUI Panel Management Script" "v2.1.19 "
   echo -e "${B}╚══════════════════════════════════════════════════╝${N}"
   echo -e "${B}┌──────────────────────────────────────────────────┐${N}"
   mi 0 "Exit Script"; ms

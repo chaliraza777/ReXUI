@@ -1,3 +1,17 @@
+### ReXUI v2.1.19 — faster on busy servers
+
+- **⚡ Less CPU on big servers.** Measured with 700 users: the panel's 10-second background work went from about 50 ms to about 20 ms of CPU each time.
+  - Xray settings are no longer rebuilt from a fresh read of the whole users file every 10 s (it is read once per change).
+  - Panel settings are read once per change, not 100+ times a minute.
+  - SSH user lookups are cached for a minute (and refreshed at once when a user is added or deleted).
+  - Users and settings files are written in one go (faster saves).
+- **📡 Cores checked:** Xray (installs and updates the latest, with the panel's own updater), Hysteria2 2.13.0, SlipGate 1.6.8 (Slipstream / VayDNS), dnstt: all current. Tip: Xray's latest release is a security update, use *Settings → Xray core → Update* (or turn on automatic updates).
+- Full panel scan again (light, dark, phone, every Save button, user pages): no problems.
+
+**Update:** panel → update banner → *Update now*, or on the server: `menu → 1 (Update) → 1`.
+
+---
+
 ### ReXUI v2.1.18 — encrypted Telegram backups, credit protection
 
 - **🔐 Telegram backups are encrypted (AES-256).** Set a **backup password** in Settings → Telegram alerts. Daily and manual backups go to Telegram only encrypted; without a password nothing is sent and you get a reminder.

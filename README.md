@@ -18,7 +18,6 @@
 <p align="center">
 <a href="https://github.com/chaliraza777/ReXUI"><img src="https://img.shields.io/badge/ReXUI%20Panel-server%20panel-16a34a?style=for-the-badge&logo=linux&logoColor=white" alt="ReXUI Panel"></a>
 <a href="https://github.com/chaliraza777/ReXUI-App"><img src="https://img.shields.io/badge/ReXUI%20App-manage%20panels-1677ff?style=for-the-badge&logo=android&logoColor=white" alt="ReXUI App"></a>
-<a href="https://github.com/chaliraza777/ReXTunnel"><img src="https://img.shields.io/badge/ReX%20Tunnel-VPN%20for%20users-7c3aed?style=for-the-badge&logo=android&logoColor=white" alt="ReX Tunnel"></a>
 </p>
 
 ---
@@ -84,10 +83,9 @@ At the end it prints the **panel link, login and the ports to open**. Save them.
 <p align="center">
 <a href="https://github.com/chaliraza777/ReXUI"><img src="https://img.shields.io/badge/ReXUI%20Panel-server%20panel-16a34a?style=for-the-badge&logo=linux&logoColor=white" alt="ReXUI Panel"></a>
 <a href="https://github.com/chaliraza777/ReXUI-App"><img src="https://img.shields.io/badge/ReXUI%20App-manage%20panels-1677ff?style=for-the-badge&logo=android&logoColor=white" alt="ReXUI App"></a>
-<a href="https://github.com/chaliraza777/ReXTunnel"><img src="https://img.shields.io/badge/ReX%20Tunnel-VPN%20for%20users-7c3aed?style=for-the-badge&logo=android&logoColor=white" alt="ReX Tunnel"></a>
 </p>
 
-<p align="center"><b>ReXUI Panel</b>: one-file VPS panel for SSH, V2Ray, OpenVPN, UDP, WireGuard and DNS tunnels.<br><b>ReXUI App</b>: all your ReXUI servers in one Android app (users, online, alerts, backups).<br><b>ReX Tunnel</b>: the VPN app for your users: subscriptions, V2Ray, DNS tunnels, UDP Custom, Hysteria2, WireGuard and OpenVPN, with Game mode.</p>
+<p align="center"><b>ReXUI Panel</b>: one-file VPS panel for SSH, V2Ray, OpenVPN, UDP, WireGuard and DNS tunnels.<br><b>ReXUI App</b>: all your ReXUI servers in one Android app (users, online, alerts, backups).</p>
 
 ---
 
@@ -174,11 +172,11 @@ At the end it prints the **panel link, login and the ports to open**. Save them.
 - **Gaming fixed (PUBG Mobile, Free Fire, COD, MLBB…):** game traffic is no longer mistaken for torrent and blocked, quiet lobby / matchmaking UDP is no longer dropped (longer UDP timeouts, Hysteria2 180s), bigger UDP buffers for less packet loss, and game servers are never blocked by the ads filter
 - **Torrent block is now off by default.** This update turns it off once on every panel and sets the performance mode to **Low ping**. Change either in Settings any time: your choice is kept in every later update
 - **Fixed:** V2Ray users with a DNS tunnel could not open their user page
-- User page "Get the app" shows 4 apps as a neat 2×2 grid; ReX Tunnel listed first
+- User page "Get the app" shows 4 apps as a neat 2×2 grid
 
 **From 2.1.14 / 2.1.15:**
 
-- **ReX Tunnel** and **ReXUI App** links in the sidebar and on the user page, with a short line under each
+- **ReXUI App** link in the sidebar, with a short line under it
 
 **From 2.1.11:**
 

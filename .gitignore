@@ -1,0 +1,22 @@
+# keys, certificates and passwords must never be committed
+*.pem
+*.key
+*.p12
+*.jks
+*.keystore
+.env
+.env.*
+
+# ReXUI backups and server data
+rexui-backup*
+*.enc
+users.json
+settings.json
+panel.json
+
+# local files
+__pycache__/
+*.pyc
+*.tmp
+*.log
+.DS_Store

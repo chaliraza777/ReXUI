@@ -5,11 +5,11 @@
 <p align="center"><b>One panel for SSH, V2Ray, OpenVPN, UDP Custom, WireGuard and DNS tunnels.<br>One-file installer · everything on port 443 and 80.</b></p>
 
 <p align="center">
-<a href="https://github.com/chaliraza777/ReXUI/releases/latest"><img src="https://img.shields.io/badge/version-2.1.19-1677ff?style=for-the-badge" alt="version 2.1.19"></a> <a href="#-license"><img src="https://img.shields.io/badge/license-GPL--3.0-16a34a?style=for-the-badge" alt="license GPL-3.0"></a> <img src="https://img.shields.io/badge/updates-signed-7c3aed?style=for-the-badge&logo=letsencrypt&logoColor=white" alt="updates signed"> <img src="https://img.shields.io/badge/languages-5-f59e0b?style=for-the-badge&logo=googletranslate&logoColor=white" alt="languages 5">
+<a href="https://github.com/chaliraza777/ReXUI/releases/latest"><img src="https://img.shields.io/github/v/release/chaliraza777/ReXUI?style=for-the-badge&label=version&color=1677ff" alt="latest version"></a> <a href="#-license"><img src="https://img.shields.io/badge/license-GPL--3.0-16a34a?style=for-the-badge" alt="license GPL-3.0"></a> <img src="https://img.shields.io/badge/updates-signed-7c3aed?style=for-the-badge&logo=letsencrypt&logoColor=white" alt="updates signed"> <img src="https://img.shields.io/badge/languages-5-f59e0b?style=for-the-badge&logo=googletranslate&logoColor=white" alt="languages 5">
 </p>
 
 <p align="center">
-  <a href="#-install"><b>⚡ Install</b></a> &nbsp;·&nbsp; <a href="#-protocols"><b>🔌 Protocols</b></a> &nbsp;·&nbsp; <a href="#-features"><b>✨ Features</b></a> &nbsp;·&nbsp; <a href="#-screenshots"><b>📸 Screenshots</b></a> &nbsp;·&nbsp; <a href="#-whats-new"><b>🆕 What's new</b></a> &nbsp;·&nbsp; <a href="#-rex-family"><b>🧩 ReX family</b></a>
+  <a href="#-install"><b>⚡ Install</b></a> &nbsp;·&nbsp; <a href="#-protocols"><b>🔌 Protocols</b></a> &nbsp;·&nbsp; <a href="#-features"><b>✨ Features</b></a> &nbsp;·&nbsp; <a href="#-screenshots"><b>📸 Screenshots</b></a> &nbsp;·&nbsp; <a href="#-security"><b>🔒 Security</b></a> &nbsp;·&nbsp; <a href="#-whats-new"><b>🆕 What's new</b></a> &nbsp;·&nbsp; <a href="#-rex-family"><b>🧩 ReX family</b></a>
 </p>
 
 <p align="center"><b>🌐 English · فارسی · Русский · 中文 · العربية</b></p>
@@ -46,7 +46,7 @@ apt install -y curl
 
 **3. Install ReXUI**
 ```bash
-curl -fsSL --http1.1 --retry 5 -o install.sh https://raw.githubusercontent.com/chaliraza777/ReXUI/main/install.sh && bash install.sh
+curl -fsSL --http1.1 --retry 5 -o install.sh https://github.com/chaliraza777/ReXUI/releases/latest/download/install.sh && bash install.sh
 ```
 At the end it prints the **panel link, login and the ports to open**. Save them. Running step 3 again later updates ReXUI and keeps users and settings.
 
@@ -91,138 +91,48 @@ At the end it prints the **panel link, login and the ports to open**. Save them.
 
 ## 📸 Screenshots
 
+<p align="center"><img src="screenshots/dashboard.png" width="860" alt="Dashboard"><br><sub>Dashboard</sub></p>
+
 <table>
 <tr>
-<td align="center"><img src="screenshots/dashboard-light.png" width="420"><br><sub>Dashboard</sub></td>
-<td align="center"><img src="screenshots/dashboard-dark.png" width="420"><br><sub>Dashboard (dark)</sub></td>
+<td align="center"><img src="screenshots/users.png" width="420" alt="Users"><br><sub>Users</sub></td>
+<td align="center"><img src="screenshots/user-details.png" width="420" alt="User card"><br><sub>User card</sub></td>
 </tr>
 <tr>
-<td align="center"><img src="screenshots/users.png" width="420"><br><sub>Users</sub></td>
-<td align="center"><img src="screenshots/inbounds.png" width="420"><br><sub>Inbounds</sub></td>
-</tr>
-<tr>
-<td align="center"><img src="screenshots/online-map.png" width="420"><br><sub>Online map</sub></td>
-<td align="center"><img src="screenshots/server-check.png" width="420"><br><sub>Server check</sub></td>
+<td align="center"><img src="screenshots/inbounds.png" width="420" alt="Inbounds"><br><sub>Inbounds</sub></td>
+<td align="center"><img src="screenshots/online-map.png" width="420" alt="Online map"><br><sub>Online map</sub></td>
 </tr>
 </table>
 
-<details>
-<summary><b>📷 More screenshots (tap to open)</b></summary>
-<br>
-<table>
-<tr>
-<td align="center"><img src="screenshots/mobile-dashboard.png" width="200"><br><sub>Phone</sub></td>
-<td align="center"><img src="screenshots/mobile-users.png" width="200"><br><sub>Phone · users</sub></td>
-<td align="center"><img src="screenshots/mobile-inbounds.png" width="200"><br><sub>Phone · inbounds</sub></td>
-<td align="center"><img src="screenshots/mobile-user-page.png" width="200"><br><sub>User page</sub></td>
-</tr>
-</table>
-<table>
-<tr>
-<td align="center"><img src="screenshots/add-inbound.png" width="420"><br><sub>Add inbound</sub></td>
-<td align="center"><img src="screenshots/inbound-reality.png" width="420"><br><sub>Reality</sub></td>
-</tr>
-<tr>
-<td align="center"><img src="screenshots/user-details.png" width="420"><br><sub>User details</sub></td>
-<td align="center"><img src="screenshots/user-qr.png" width="420"><br><sub>Configs and QR</sub></td>
-</tr>
-<tr>
-<td align="center"><img src="screenshots/ssh-users.png" width="420"><br><sub>SSH users</sub></td>
-<td align="center"><img src="screenshots/udp-users.png" width="420"><br><sub>UDP users</sub></td>
-</tr>
-<tr>
-<td align="center"><img src="screenshots/openvpn-user.png" width="420"><br><sub>OpenVPN user</sub></td>
-<td align="center"><img src="screenshots/wireguard-user.png" width="420"><br><sub>WireGuard user</sub></td>
-</tr>
-<tr>
-<td align="center"><img src="screenshots/cdn.png" width="420"><br><sub>CDN</sub></td>
-<td align="center"><img src="screenshots/dns-settings.png" width="420"><br><sub>DNS tunnels</sub></td>
-</tr>
-<tr>
-<td align="center"><img src="screenshots/ports.png" width="420"><br><sub>Ports</sub></td>
-<td align="center"><img src="screenshots/terminal-menu.png" width="420"><br><sub>Terminal menu</sub></td>
-</tr>
-</table>
-</details>
+---
+
+## 🔒 Security
+
+Security is part of ReXUI from the first install:
+
+- **Safe install:** the installer runs only when it is complete, and extra programs are checked against fixed SHA-256 checksums
+- **Signed updates (Ed25519):** the panel installs an update only when its signature is right
+- **Secret panel path**, HTTPS and a random password made at install
+- **Strong login:** 2FA, captcha, a limit on wrong logins, Telegram message for logins, list of logged-in devices
+- **Encrypted backups (AES-256)** with your own password and a seal, so a changed file is refused
+- **Safe restore:** root and system accounts are never touched
+- **Private inside:** internal services answer only to the panel, keys and settings can be read only by root
+- **Every release is tested automatically** before it is published
 
 ---
 
 ## 🆕 What's new
 
-### 2.1.19
+- **1-click all protocols:** see the exact list and ports first, then add up to 20 inbounds in one tap
+- **New user card:** a colour for every protocol, usage, expiry, devices and connection at the top, Edit / Share / Disable in one place
+- **Easy forms:** an empty box means unlimited, no need to type 0
+- **Clear names:** if a name is taken, the panel says in which list
+- **Real online status:** a user goes offline soon after disconnecting
+- **Faster DNS tunnels:** VayDNS links with query length 253, Google DNS by default
+- **Encrypted backup download** with your own password
+- **Always starts on the Overview** after login, a refresh keeps your page
 
-- **Faster on busy servers:** background work uses about 60% less CPU (measured with 700 users).
-- Cores checked: Xray, Hysteria2, SlipGate (Slipstream / VayDNS), dnstt are current.
-
-### 2.1.18
-
-- **Encrypted Telegram backups** (AES-256, your backup password), restore asks the password.
-- **Credit protection:** copyright and GPL-3.0 section 7(b) attribution terms in every file.
-- **Security audit:** every text shown in the panel and on user pages is escaped.
-
-### 2.1.17
-
-- **Signed updates:** every release is signed (Ed25519). The panel and the menu run an update only if its signature is right, so a fake update can never reach your server.
-- **Fixed:** the "Block torrent" checkbox and the Appearance colours.
-
-<details>
-<summary><b>📜 Older versions (tap to open)</b></summary>
-
-### 2.1.16
-- **Gaming fixed (PUBG Mobile, Free Fire, COD, MLBB…):** game traffic is no longer mistaken for torrent and blocked, quiet lobby / matchmaking UDP is no longer dropped (longer UDP timeouts, Hysteria2 180s), bigger UDP buffers for less packet loss, and game servers are never blocked by the ads filter
-- **Torrent block is now off by default.** This update turns it off once on every panel and sets the performance mode to **Low ping**. Change either in Settings any time: your choice is kept in every later update
-- **Fixed:** V2Ray users with a DNS tunnel could not open their user page
-- User page "Get the app" shows 4 apps as a neat 2×2 grid
-
-**From 2.1.14 / 2.1.15:**
-
-- **ReXUI App** link in the sidebar, with a short line under it
-
-**From 2.1.11:**
-
-- **SSH Banner:** the rainbow name is now big in HTTP Custom / HTTP Injector, your own link (Telegram, WhatsApp or a site) can be shown right under it, and the banner shows only your name, link and message
-
-**From 2.1.9:**
-
-- **V2Ray traffic by protocol in 443 mode:** XHTTP, TCP TLS, Trojan and WS on 443 / 80 (and inbounds with their own path) are now counted per protocol in Stats and in the ReXUI App daily report
-
-**From 2.1.8:**
-
-- **Smoother V2Ray and live video:** a speed limit on some users no longer slows everyone else (users without a limit keep the fair queue), sniffing is used only for routing (apps stay on the video server they picked), and banning or unbanning an IP no longer restarts Xray
-- **443 mode:** keepalive on long connections, so mobile networks do not close quiet streams
-- **Faster performance modes:** the connection table grows with the server's RAM (no more dropped packets when it is full), bigger queues for many users, quicker cleanup of closed connections, smoother video in Balanced mode
-
-**From 2.1.7:**
-- **Ban an IP from one user:** 1 hour, 24 hours, 7 days or always. Only that user's account is closed for the IP (V2Ray, SSH, OpenVPN, WireGuard); other users on the same IP (mobile networks share IPs) still connect. Banned IPs can be unbanned any time. Used by the ReXUI App
-- **New UUID / new subscription link** buttons in the ReXUI App use the panel's existing actions
-
-**From 2.1.6:**
-- **Kick one device:** disconnect just one IP of a user (V2Ray, SSH, OpenVPN, WireGuard), it is kept out for a minute and the user's other devices stay connected. Used by the ReXUI App (Online tab and user screen)
-
-**From 2.1.5:**
-- **Steadier connections (Trojan and all Xray users):** a panel restart or update no longer restarts Xray when nothing changed, quiet connections are kept open on mobile networks (keepalive, longer idle time), and a phone that moves from Wi-Fi to mobile data is no longer blocked by the device limit
-- **DNS servers in Settings:** Cloudflare 1.1.1.1 / 1.0.0.1 by default, or Google, Quad9, AdGuard (blocks ads), OpenDNS or your own. Used by the server, Xray, and the users' OpenVPN, WireGuard, DNS tunnel and JSON configs
-- **Mux in the JSON subscription:** many connections over one tunnel, faster and steadier (always on for DNS + V2Ray)
-- **The panel always opens on Overview** after login
-- **Security:** stricter browser protection headers
-
-**From 2.1.4:**
-- **Safer install:** if the download of the installer is cut off (a bad network moment), nothing runs at all. Before, half of the installer could run and stop at "Web panel". The new install command downloads the file first and tries again by itself
-- **443 mode (HAProxy) turns on the same way on every server:** the panel waits for Xray and SSL to be ready first, checks a few more times, and if it still fails it tries again by itself after 2, 5 and 15 minutes
-- **2 GB RAM servers also get a 2 GB swap file** at install (before: only 1 GB servers)
-- **Panel update** checks that the whole new version was downloaded before it runs it
-
-**From 2.1.3:**
-- **Fixed: SSH data usage and "last seen" were not counted on some servers.** The panel now also counts each SSH tunnel from the server's own connection list, and puts the SSH traffic rules back by itself if something removes them
-- **Lighter on CPU and RAM:** about half as many background programs, users read once instead of many times a minute, and no more reading every connection of the server to count sockets or find open ports
-
-**From 2.1.2:**
-- **New inbound protocols:** Shadowsocks (2022 and classic ciphers), Mixed (SOCKS5 + HTTP on one port), Tunnel (port forward)
-- **gRPC** for VLESS and Trojan, **fallbacks** for VLESS / Trojan on TCP, **Listen IP**, **Exclude from subscription**, **Cipher Suites**
-- **1-click** makes every protocol: on 443 / 80 where it works, on its own port where it does not
-- **Server check fixed:** no more false "stopped" for UDP ports or "port conflict" for UDP Custom; Xray is one line again on Overview, with its ports
-
-</details>
+All changes and fixes: [latest release](https://github.com/chaliraza777/ReXUI/releases/latest)
 
 ---
 
@@ -230,13 +140,7 @@ At the end it prints the **panel link, login and the ports to open**. Save them.
 
 **1. Get a VPS:** Ubuntu 22.04+ or Debian 12 / 13, x86_64 or arm64, KVM (WireGuard needs it), log in as `root`.
 
-**2. Install ReXUI** (about 5–10 minutes on a new VPS):
-```bash
-apt update -y && apt upgrade -y
-apt install -y curl
-curl -fsSL --http1.1 --retry 5 -o install.sh https://raw.githubusercontent.com/chaliraza777/ReXUI/main/install.sh && bash install.sh
-```
-At the end it prints the **panel link, login and the ports to open**. Save them.
+**2. Install ReXUI** with the 3 steps in [Install](#-install) (about 5–10 minutes on a new VPS). Save the panel link, login and ports it prints.
 
 **3. Open the ports** in your VPS provider's firewall: TCP `443 80 8880 2083 1194 110 3128 2052 2082 2086 2095` + the panel port, **UDP all ports** (`1-65535`: Hysteria2, WireGuard, DNS tunnels and UDP Custom), plus every inbound port you make later.
 
@@ -298,7 +202,7 @@ At the end it prints the **panel link, login and the ports to open**. Save them.
 - Sniffing per inbound, External Proxy (one link per address), port check from the internet
 - **Status per inbound** (OK + ping / Down + reason), checked every 10 minutes, Telegram alerts
 - Random free port, Pinned Peer Cert SHA-256, ECH keys you can renew
-- 1-click all protocols, and remove them in one tap
+- 1-click all protocols (shows the list and ports first), and remove them in one tap
 - JSON subscription with fragment and noise
 - Attach inbounds to each user, select all / clear all
 
@@ -340,7 +244,7 @@ At the end it prints the **panel link, login and the ports to open**. Save them.
 
 **Server**
 - Telegram alerts: logins, health, certificate, watchdog, daily report, daily backup file
-- Backup and restore (OpenVPN certificates and DNS key included)
+- Backup and restore, plain or encrypted (OpenVPN certificates and DNS key included)
 - **Server check:** services, Xray config, certificate, domains and DNS records (orange / grey cloud), OpenVPN network, firewall, time, disk, memory, with Fix buttons
 - **Ports:** every port with its program and server firewall state (one tap to allow)
 - Speed test, disk cleanup, swap, Xray auto update with rollback
@@ -481,7 +385,7 @@ Thank you for trusting me with it, bhai. Hum dono ki mehnat. 🫂❤️</i><br>
 ## 📄 License
 
 ReXUI is free software under the **GNU General Public License v3.0**, with **additional terms under section 7(b)** (see [NOTICE](NOTICE)).
-You can use, study, share and change it. If you share a changed version, it must stay under GPL-3.0 with its source code public, and from v2.1.18 on it must keep:
+You can use, study, share and change it. If you share a changed version, it must stay under GPL-3.0 with its source code public, and it must keep:
 
 - the copyright line **© 2026 Ali (chaliraza777)**,
 - the **"Powered by ReXUI"** link in the panel,

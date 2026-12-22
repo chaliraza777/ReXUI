@@ -9,11 +9,20 @@ permissions:
   contents: write
 
 jobs:
+  test:
+    if: contains(github.event.head_commit.message, '[release]')
+    uses: ./.github/workflows/test.yml
+    permissions:
+      contents: read
   release:
+    needs: test
+    # Settings → Environments → release: add yourself as required reviewer and keep REXUI_UPDATE_KEY there,
+    # so no release is signed before the owner approves it.
+    environment: release
     if: contains(github.event.head_commit.message, '[release]')
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Version
         id: v
         run: |
@@ -40,7 +49,7 @@ jobs:
           # only the newest version's notes (the top section of RELEASE_NOTES.md)
           if [ -f RELEASE_NOTES.md ]; then awk '/^### /{n++} n==1' RELEASE_NOTES.md | sed -e :a -e '/^\n*$/{$d;N;ba' -e '}' | sed '${/^---$/d}' > notes.md; fi
           [ -s notes.md ] || echo "ReXUI v${{ steps.v.outputs.v }}" > notes.md
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         with:
           tag_name: v${{ steps.v.outputs.v }}
           name: ReXUI v${{ steps.v.outputs.v }}

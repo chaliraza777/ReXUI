@@ -91,16 +91,15 @@ At the end it prints the **panel link, login and the ports to open**. Save them.
 
 ## 📸 Screenshots
 
-<p align="center"><img src="screenshots/dashboard.png" width="860" alt="Dashboard"><br><sub>Dashboard</sub></p>
+<p align="center"><img src="screenshots/dashboard.png" width="860" alt="Overview"><br><sub>Overview</sub></p>
+
+<p align="center"><img src="screenshots/phone.png" width="900" alt="ReXUI on a phone"><br><sub>On a phone: Overview · users · share an account · speed test · the page your customer sees</sub></p>
 
 <table>
 <tr>
-<td align="center"><img src="screenshots/users.png" width="420" alt="Users"><br><sub>Users</sub></td>
-<td align="center"><img src="screenshots/user-details.png" width="420" alt="User card"><br><sub>User card</sub></td>
-</tr>
-<tr>
-<td align="center"><img src="screenshots/inbounds.png" width="420" alt="Inbounds"><br><sub>Inbounds</sub></td>
-<td align="center"><img src="screenshots/online-map.png" width="420" alt="Online map"><br><sub>Online map</sub></td>
+<td align="center"><img src="screenshots/user-details.png" width="280" alt="User card"><br><sub>User card</sub></td>
+<td align="center"><img src="screenshots/inbounds.png" width="280" alt="Inbounds"><br><sub>Inbounds</sub></td>
+<td align="center"><img src="screenshots/online-map.png" width="280" alt="Online map"><br><sub>Online map</sub></td>
 </tr>
 </table>
 
@@ -113,24 +112,25 @@ Security is part of ReXUI from the first install:
 - **Safe install:** the installer runs only when it is complete, and extra programs are checked against fixed SHA-256 checksums
 - **Signed updates (Ed25519):** the panel installs an update only when its signature is right
 - **Secret panel path**, HTTPS and a random password made at install
+- **Password guessing is stopped** on every way in: panel, SSH, SSH over 443 / WebSocket, UDP
 - **Strong login:** 2FA, captcha, a limit on wrong logins, Telegram message for logins, list of logged-in devices
 - **Encrypted backups (AES-256)** with your own password and a seal, so a changed file is refused
-- **Safe restore:** root and system accounts are never touched
-- **Private inside:** internal services answer only to the panel, keys and settings can be read only by root
+- **Safe restore:** root and system accounts are never touched, and a restore that fails puts everything back
+- **Private inside:** internal services answer only to the panel, users reach the internet and not the server's own programs or private network, keys and settings can be read only by root
 - **Every release is tested automatically** before it is published
 
 ---
 
 ## 🆕 What's new
 
-- **1-click all protocols:** see the exact list and ports first, then add up to 20 inbounds in one tap
-- **New user card:** a colour for every protocol, usage, expiry, devices and connection at the top, Edit / Share / Disable in one place
-- **Easy forms:** an empty box means unlimited, no need to type 0
-- **Clear names:** if a name is taken, the panel says in which list
-- **Real online status:** a user goes offline soon after disconnecting
-- **Faster DNS tunnels:** VayDNS links with query length 253, Google DNS by default
-- **Encrypted backup download** with your own password
-- **Always starts on the Overview** after login, a refresh keeps your page
+- **New look:** a fresh Overview, colourful icons, real black dark theme, made for phones first
+- **New user card:** usage, expiry and devices at a glance, every config in one short row with QR and copy
+- **New customer page:** short and clear, configs open on a tap, *Add to Hiddify* with one tap
+- **Share an account** as a picture with QR, or as text
+- **Speed test with a live meter**, for the server and for your own phone
+- **Who uses the CPU:** see which user and which service takes how much
+- **Lighter:** the panel needs less than half the memory after it starts
+- **Trials ask which inbounds to give**, and *Set for port 443* does every step for you
 
 All changes and fixes: [latest release](https://github.com/chaliraza777/ReXUI/releases/latest)
 
@@ -187,10 +187,10 @@ All changes and fixes: [latest release](https://github.com/chaliraza777/ReXUI/re
 - **WireGuard users:** own keys and address, QR code and .conf file, one device per config
 - **DNS users:** V2Ray inside a DNS tunnel (dnstt), for networks where only DNS is open. *Needs your own domain.*
 - **SSH over DNS:** every SSH user can also connect through **Slipstream**, **VayDNS** (SlipNet app, one tap import) or **SlowDNS** (HTTP Custom / HTTP Injector / SlipNet)
-- Every type has its own add button and trial (1 day / 2 GB)
+- Every type has its own add button and trial (1 day / 2 GB / 1 device, V2Ray trials get the inbounds you pick)
 - Data limit, expiry, device limit (2 recommended), monthly reset, expiry from first use
 - Disable with a reason, clone, notes, bulk actions (add days, device limit, reset, disable, delete), CSV export / import
-- Share card image with QR for WhatsApp, new link / UUID / certificate in one tap
+- Share an account as a picture with QR (WhatsApp, Telegram) or as text, new link / UUID / certificate in one tap
 
 **Inbounds (V2Ray)**
 - VLESS or Trojan on any port, TCP / XHTTP / WS / HTTPUpgrade / gRPC, None / TLS / Reality, Cloudflare CDN
@@ -230,15 +230,15 @@ All changes and fixes: [latest release](https://github.com/chaliraza777/ReXUI/re
 - **Performance mode:** Low ping (default), Balanced or Max speed, changed live without disconnecting anyone
 
 **Panel**
-- Dashboard with live, 1 hour and 24 hour graphs, top users, usage per protocol, server traffic
+- Dashboard with live, 1 hour and 24 hour graphs, top users, who uses the CPU, usage per protocol, server traffic
 - Online page for every protocol, kick, device limit, real IP of SSH users
-- Light (default), dark and black themes, accent colours, your own brand name
+- Light and dark theme (or follow the phone), accent colours, your own brand name
 - Works great on phones, can be installed as an app (PWA)
 - Search, logs, login history, activity log, logged-in devices
 - 2FA, captcha after wrong logins, change the secret path in one tap
 
 **User page** (opens from the user's link)
-- Usage, expiry, 30-day graph, configs with QR codes
+- Usage, expiry, devices, configs with QR codes, one tap for Hiddify, 30-day graph
 - SSH details and payloads, OpenVPN file download, DNS tunnel details
 - Announcements, renew warning, app links, change own password
 
@@ -247,7 +247,7 @@ All changes and fixes: [latest release](https://github.com/chaliraza777/ReXUI/re
 - Backup and restore, plain or encrypted (OpenVPN certificates and DNS key included)
 - **Server check:** services, Xray config, certificate, domains and DNS records (orange / grey cloud), OpenVPN network, firewall, time, disk, memory, with Fix buttons
 - **Ports:** every port with its program and server firewall state (one tap to allow)
-- Speed test, disk cleanup, swap, Xray auto update with rollback
+- Speed test with a live meter (server ↔ internet, your device ↔ server), disk cleanup, swap, Xray auto update with rollback
 - Let's Encrypt certificate, DuckDNS updater, fake website, BBR
 
 ---

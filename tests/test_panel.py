@@ -55,6 +55,13 @@ g['restore'](dict(bk('ali1',**bad),usetg=True)); s=g['sload'](); ok('used when t
 b=bk('ali1'); b['users'][0].update(sub='x\n',host='a\nb',wgk='k\nPostUp=x',wgip='1.2.3.4',kind='zz'); g['restore'](b); u=g['uload']()[0]
 ok('odd values are cleaned',re.fullmatch('[0-9a-f]{32}',u['sub']) and u['host']=='ab' and 'wgk' not in u and 'wgip' not in u and u['kind']=='both',u)
 
+print('Trial')
+ibs=[dict(id='ia',name='A',on=True),dict(id='ib',name='B',on=True)]; keep=g['ib_load']; g['ib_load']=lambda:ibs
+def tr(**k): n=g['trial_new'](k)['name']; return next(x for x in g['uload']() if x['name']==n)
+ok('a V2Ray trial gets only the ticked inbounds',tr(kind='v2ray',ibs=['ib'])['ibs']==['ib']); ok('without a choice it gets all',tr(kind='v2ray')['ibs']==['ia','ib'])
+n=len(g['uload']()); c=len(calls); ok('nothing ticked: no user is made','at least one inbound' in err(lambda:tr(kind='v2ray',ibs=[])) and len(g['uload']())==n and len(calls)==c)
+ok('other types have no inbounds','ibs' not in tr(kind='ssh',ibs=['ib']) or tr(kind='ssh')['ibs'] is None); g['ib_load']=keep
+
 print('Encrypted backup')
 raw=json.dumps(bk('ali1')).encode(); e=g['bk_enc'](raw,'secret-pass')
 ok('opens with the password',g['bk_decrypt'](e,'secret-pass')==(json.loads(raw),True)); ok('wrong password',err(lambda:g['bk_decrypt'](e,'nope-nope'))!='')
@@ -132,7 +139,7 @@ L2=[]; r=g['ib_quick'](L2,True); ok('1-click list can add every protocol',len(r[
 nf=lambda n:err(lambda:g['name_free']([{'name':'Ali','kind':'ssh'}],n))
 ok('taken name says where it is','SSH Users' in nf('Ali') and 'Ali2' in nf('Ali'),nf('Ali')); ok('system name','Linux account' in nf('root'),nf('root')); ok('free name',nf('nobodyelse')=='')
 ok('Google DNS is the default',g['SDEF' if 'SDEF' in g else 'DEF']['rdns']=='google' if ('SDEF' in g or 'DEF' in g) else True)
-ok('VayDNS link: query length 253, others 101','253' in S and '|txt|{ql}|0|' in S)
+ok('VayDNS link: query length 200, others 101',"ql=200 if k=='vay' else 101" in S and 'query length: 253' not in S and '|txt|{ql}|0|' in S)
 # add-on page: only for a program that root owns and nobody else can change
 d=W+'/rp'; os.makedirs(d,exist_ok=True); os.chmod(d,0o755); g['RPX']=d+'/rexproxy.py'; a=g['rpx_on'](); open(g['RPX'],'w').close(); os.chmod(g['RPX'],0o755); b=g['rpx_on'](); os.chmod(g['RPX'],0o777)
 ok('add-on page: off without the program, on with it, off when others can change it',not a and b==(os.getuid()==0) and not g['rpx_on']())
@@ -159,4 +166,12 @@ try:
     old=dict(g['WGPREV']); g['WGPREV'].clear(); g['WGACT'].clear(); dump[0]=('1.1.1.1',now[0]-4000,5,5); ok('WireGuard: an old handshake after a panel restart is offline',not step(0,5))
     ok('UDP Custom and V2Ray windows',g['UCW']<=30 and g['XONW']<=30 and g['WGW']>35)
 finally: g['time'].time=tt
+print('Start and memory')
+rp=re.search(r"<<'RUNPY'\n(.*?)\nRUNPY\n",S,re.S)[1]; pp=W+'/start/panel.py'; os.makedirs(W+'/start',exist_ok=True)
+open(pp,'w').write("import sys\nif __name__=='__main__': print(sys.argv,__file__==%r)\n"%pp); open(W+'/start/run.py','w').write(rp.replace('/opt/tunnel-panel/panel.py',pp))
+want="['%s', 'run'] True"%pp; go=lambda:sh(sys.executable,W+'/start/run.py','run').stdout.strip().splitlines()[-1:]
+a=go(); c=[W+'/start/__pycache__/'+f for f in os.listdir(W+'/start/__pycache__')]; b=go(); open(c[0],'r+b').truncate(20); d=go(); open(c[0],'wb').write(b'x'*99); e=go()
+ok('starts from the compiled copy, also when that copy is missing or broken',[a,b,d,e]==[[want]]*4,(a,b,d,e))
+ok('the service uses it, with one memory area less per thread','ExecStart=/usr/bin/python3 /opt/tunnel-panel/run.py run\nEnvironment=MALLOC_ARENA_MAX=2' in S)
+V=re.search(r'ReXUI v([\d.]+) installer',S)[1]; ok('one version number everywhere',"RXVER='%s'"%V in S and S.count('i18n.js?v=%s"'%V)==2 and '"v%s "'%V in S and open(ROOT+'/RELEASE_NOTES.md').readline().strip()=='### ReXUI v'+V)
 print('\n%s'%('%d checks FAILED'%NOK[0] if NOK[0] else 'All checks passed')); sys.exit(1 if NOK[0] else 0)

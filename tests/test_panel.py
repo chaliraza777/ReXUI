@@ -15,10 +15,10 @@ docs=re.findall(r"^cat > (\S+) <<'?(\w+)'?\n(.*?)^\2$",S,re.S|re.M); panel=''
 for path,_,body in docs:
     f=W+'/'+re.sub(r'\W','_',path)
     open(f,'w').write(body)
-    if path.endswith('.py'):
+    if path.endswith(('.py','.py.new')):
         try: compile(body,path,'exec'); ok(path,1)
         except SyntaxError as e: ok(path,0,e)
-        if path.endswith('panel.py'): panel=body
+        if path.endswith(('panel.py','panel.py.new')): panel=body
     elif body.startswith('#!/bin/bash'): r=sh('bash','-n',f); ok(path,not r.returncode,r.stderr)
     elif body.lstrip().lower().startswith('<!doctype'):
         for i,js in enumerate(re.findall(r'<script>(.*?)</script>',body,re.S)):
@@ -53,7 +53,7 @@ c=g['restore'](dict(bk('ali1',**bad),check=1)); ok('check shows the other Telegr
 r=g['restore'](bk('ali1',**bad)); s=g['sload'](); ok('Telegram and backup password are kept',r['tgkept'] and s['tgtoken'][0]=='1' and s['tgbkpass']=='mine-mine')
 g['restore'](dict(bk('ali1',**bad),usetg=True)); s=g['sload'](); ok('used when the owner says yes',s['tgchat']=='666' and s['tgbkpass']=='evil-evil')
 b=bk('ali1'); b['users'][0].update(sub='x\n',host='a\nb',wgk='k\nPostUp=x',wgip='1.2.3.4',kind='zz'); g['restore'](b); u=g['uload']()[0]
-ok('odd values are cleaned',re.fullmatch('[0-9a-f]{32}',u['sub']) and u['host']=='ab' and 'wgk' not in u and 'wgip' not in u and u['kind']=='both',u)
+ok('odd values are cleaned',re.fullmatch('[0-9a-f]{32}',u['sub']) and u['host']=='ab' and 'wgk' not in u and 'wgip' not in u and u['kind']=='ssh' and u['en'] is False,u)
 
 print('Trial')
 ibs=[dict(id='ia',name='A',on=True),dict(id='ib',name='B',on=True)]; keep=g['ib_load']; g['ib_load']=lambda:ibs

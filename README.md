@@ -123,6 +123,9 @@ Security is part of ReXUI from the first install:
 
 ## 🆕 What's new
 
+- 👻 **Rex Assistant:** a small helper in the panel. Ask who is online and from where, who uses the CPU, what a setting does, or let it add data and days. Free, no key needed
+- **Your own AI keys** (optional): Gemini, NVIDIA, Groq, OpenRouter, OpenAI, Claude, DeepSeek. The best one answers each question
+- **Important security fixes** in v2.1.22, please update
 - **New look:** a fresh Overview, colourful icons, real black dark theme, made for phones first
 - **New user card:** usage, expiry and devices at a glance, every config in one short row with QR and copy
 - **New customer page:** short and clear, configs open on a tap, *Add to Hiddify* with one tap

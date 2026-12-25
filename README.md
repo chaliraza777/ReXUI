@@ -123,17 +123,12 @@ Security is part of ReXUI from the first install:
 
 ## 🆕 What's new
 
-- 👻 **Rex Assistant:** a small helper in the panel. Ask who is online and from where, who uses the CPU, what a setting does, or let it add data and days. Free, no key needed
-- **Your own AI keys** (optional): Gemini, NVIDIA, Groq, OpenRouter, OpenAI, Claude, DeepSeek. The best one answers each question
-- **Important security fixes** in v2.1.22, please update
-- **New look:** a fresh Overview, colourful icons, real black dark theme, made for phones first
-- **New user card:** usage, expiry and devices at a glance, every config in one short row with QR and copy
-- **New customer page:** short and clear, configs open on a tap, *Add to Hiddify* with one tap
-- **Share an account** as a picture with QR, or as text
-- **Speed test with a live meter**, for the server and for your own phone
-- **Who uses the CPU:** see which user and which service takes how much
-- **Lighter:** the panel needs less than half the memory after it starts
-- **Trials ask which inbounds to give**, and *Set for port 443* does every step for you
+- 👻 **Rex Assistant does more:** it adds up numbers, writes a ready message for a customer, remembers what you tell it, reads the logs for you, and asks before it changes something. Free, no key needed
+- **Look at the server:** what fills the disk, who logged in as root, which ports are open. It tells you about a new login account, root key, service or scheduled job
+- **A complete restore:** users, inbounds, ports, keys, certificate and every setting move to the new server. Point your domain to its IP and the links of your users stay the same
+- **Links of the users have their own port, 2096:** the port of the panel can change, the links do not. If 2096 is closed from outside, the panel says so
+- **Your own AI keys** (optional): Gemini, NVIDIA, Groq, OpenRouter, OpenAI, Claude, DeepSeek, Grok. The best one answers each question, and the names of your users are hidden from it
+- **Lighter:** the panel needs about a third less memory
 
 All changes and fixes: [latest release](https://github.com/chaliraza777/ReXUI/releases/latest)
 
@@ -145,7 +140,7 @@ All changes and fixes: [latest release](https://github.com/chaliraza777/ReXUI/re
 
 **2. Install ReXUI** with the 3 steps in [Install](#-install) (about 5–10 minutes on a new VPS). Save the panel link, login and ports it prints.
 
-**3. Open the ports** in your VPS provider's firewall: TCP `443 80 8880 2083 1194 110 3128 2052 2082 2086 2095` + the panel port, **UDP all ports** (`1-65535`: Hysteria2, WireGuard, DNS tunnels and UDP Custom), plus every inbound port you make later.
+**3. Open the ports** in your VPS provider's firewall: TCP `443 80 8880 2083 2096 1194 110 3128 2052 2082 2086 2095` + the panel port, **UDP all ports** (`1-65535`: Hysteria2, WireGuard, DNS tunnels and UDP Custom), plus every inbound port you make later.
 
 **4. Buy a domain** (Hostinger or any shop) and **give it to Cloudflare** (free): add the site in Cloudflare, then in Hostinger → Domain → **Nameservers** paste Cloudflare's two nameservers. Wait until Cloudflare says **Active**.
 
@@ -173,6 +168,8 @@ All changes and fixes: [latest release](https://github.com/chaliraza777/ReXUI/re
 > The panel has the same guide with your IP and domain filled in: **How to set up your server** (above "Powered by ReXUI").
 
 **Common mistakes:** `ns` set to orange (DNS tunnels stop) · `t3 → ns` instead of `ns3` (wrong server) · ports or UDP 53 closed in the provider firewall · Anti-DDoS rules that expect SSH on web ports (see below).
+
+**Moving to a new server:** make a backup in the old panel, install ReXUI on the new server, restore the backup there and say **OK** when it asks if this server takes the place of the old one. Then point your domain (A record) to the new IP. Users, inbounds, ports and links stay the same. DNS tunnel and CDN records are yours to change in Cloudflare.
 
 **Update later:** tap **Update now** on the banner in the panel, or `menu` → 1 (Update) → 1, or run the install command again. Users, inbounds, settings and links stay the same.
 
@@ -245,9 +242,14 @@ All changes and fixes: [latest release](https://github.com/chaliraza777/ReXUI/re
 - SSH details and payloads, OpenVPN file download, DNS tunnel details
 - Announcements, renew warning, app links, change own password
 
+**Rex Assistant**
+- Ask in your own words, by text or voice: who is online and from where, who uses the CPU, what a setting does, why a user can not connect
+- It adds days or data, makes users and trials, turns users on or off, and always asks first
+- Works without any key. With your own AI key it answers free questions too
+
 **Server**
 - Telegram alerts: logins, health, certificate, watchdog, daily report, daily backup file
-- Backup and restore, plain or encrypted (OpenVPN certificates and DNS key included)
+- Backup and restore, plain or encrypted: users, inbounds, ports, keys, certificate and settings. On a new server it can take the place of the old one, so the links stay the same
 - **Server check:** services, Xray config, certificate, domains and DNS records (orange / grey cloud), OpenVPN network, firewall, time, disk, memory, with Fix buttons
 - **Ports:** every port with its program and server firewall state (one tap to allow)
 - Speed test with a live meter (server ↔ internet, your device ↔ server), disk cleanup, swap, Xray auto update with rollback
@@ -274,6 +276,7 @@ All changes and fixes: [latest release](https://github.com/chaliraza777/ReXUI/re
 | WireGuard (UDP) | | 51820/udp |
 | DNS tunnels (SlowDNS, Slipstream, VayDNS) | | 53/udp |
 | UDPGW | | 7300 (local) |
+| Links of the users (subscription) | | 2096 |
 | Website | **80**, 443 | |
 | Panel | | random (shown after install) |
 

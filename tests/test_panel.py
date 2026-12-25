@@ -54,6 +54,40 @@ r=g['restore'](bk('ali1',**bad)); s=g['sload'](); ok('Telegram and backup passwo
 g['restore'](dict(bk('ali1',**bad),usetg=True)); s=g['sload'](); ok('used when the owner says yes',s['tgchat']=='666' and s['tgbkpass']=='evil-evil')
 b=bk('ali1'); b['users'][0].update(sub='x\n',host='a\nb',wgk='k\nPostUp=x',wgip='1.2.3.4',kind='zz'); g['restore'](b); u=g['uload']()[0]
 ok('odd values are cleaned',re.fullmatch('[0-9a-f]{32}',u['sub']) and u['host']=='ab' and 'wgk' not in u and 'wgip' not in u and u['kind']=='ssh' and u['en'] is False,u)
+# a whole server: every setting, the ports and the certificate
+S0=g['sload'](); allk=dict(S0); allk.update(addr='9.9.9.8',sni='a.example.com',host='h.example.com',path='/pp',wspath='/ww',rsni='www.apple.com',rpriv='A'*43,rpub='B'*43,rsid='ab12',btorrent=True,bads=True,wsites='geosite:google',b25=False,bot=False,autodel=9,brand='BB',tagline='tt',accent='blue',acset=True,health=False,report=True,rhour=5,tgbackup=True,rbday=2,rbtime='05:10',announce='hello',cname='{user}-{type}',flag='DE',autoclean=False,fsite='blog',ftitle='x',xauto=True,rxchk=False,ovhost='o.example.com',dns_ns='t.example.com',slip_ns='slip.example.com',vay_ns='vay.example.com',hy_bw=50,cdn_dom='c.example.com',cdn_addr='5.6.7.8',perf='balanced',h443=False,tgshare=True,tgib=False,jsub=False,jfrag=False,jpk='1-3',jlen='50-60',jint='5-9',jnoise=True,jmux=False,rdns='cloudflare' if 'cloudflare' in g['RDNS'] else list(g['RDNS'])[-1],bn_on=True,bn_msg='hi',bn_name='nn')
+allk['rports']={'www.apple.com:443':8555}
+g['dnsok']=lambda ip:True; g['ddns_update']=lambda:g['DDNS'].update(ok=True); PA=[]; g['port_apply']=lambda:PA.append(1); g['E']['PANEL_PORT']='34591'; g['IPS']['v4']='5.5.5.5'
+sh('openssl','req','-new','-x509','-days','90','-nodes','-subj','/CN=vpn.example.com','-out',W+'/c.pem','-keyout',W+'/k.pem')
+g['run']=lambda *a,inp=None,t=40:(calls.append((a,inp)),real(*a,inp=inp,t=t) if a[0]=='openssl' else subprocess.CompletedProcess(a,0,'',''))[1]
+g['h_on']=lambda:False
+srv={'ip':'9.9.9.9','ports':{'PANEL_PORT':27513,'WS_PORT':8881,'SSL_PORT':444,'HY_PORT':'x','NOPE':5},'hop':'0','cert':{'crt':open(W+'/c.pem').read(),'key':open(W+'/k.pem').read(),'src':'domain','name':'vpn.example.com'}}
+REC=('dns_ns','slip_ns','vay_ns','cdn_dom','cdn_addr','ddns_dom','ddns_tok'); g['wjson'](g['SETF'],dict(g['sload'](),dns_ns='t.here.com',cdn_dom='cdn.here.com',cdn_addr='7.7.7.7',ddns_dom='here')); allk.update(ddns_dom='old',ddns_tok='0'*36)
+b=dict(bk('ali1'),settings=dict(allk),srv=srv); c=g['restore'](dict(b,check=1)); ok('restore names what is different',any('27513' in x for x in c['srv']) and any('vpn.example.com' in x for x in c['srv']) and not PA,c)
+r=g['restore'](json.loads(json.dumps(b))); n=g['sload'](); miss=[k for k in allk if n[k]!=allk[k] and k not in ('tgtoken','tgchat','tgbkpass','pfix','m2116')+REC]; ok('every setting comes back',not miss and not r['part'],(miss,r))
+ok('DNS and CDN records stay as they are here',[n[k] for k in REC]==['t.here.com','','','cdn.here.com','7.7.7.7','here',''],[n[k] for k in REC]); ok('and are not named',not any('DNS' in x or 'CDN' in x for x in c['sets'] if x!='DNS servers'),c['sets'])
+ok('without a yes the ports and the certificate stay',g['P']('PANEL_PORT',0)==34591 and g['certinfo']()['src']=='self-signed' and not r['pnew'],r)
+g['socket'].gethostbyname=lambda d:'9.9.9.9'; PA.clear(); r=g['restore'](dict(json.loads(json.dumps(b)),take=True)); ci=g['certinfo']()
+ok('with a yes: panel port and other ports',g['P']('PANEL_PORT',0)==27513 and g['P']('WS_PORT',0)==8881 and g['P']('SSL_PORT',0)==444 and r['pnew']==27513 and len(PA)==1,r)
+ok('with a yes: the certificate, renewed later',ci['domain']=='vpn.example.com' and ci['src']=='restored' and 80<ci['days']<91,ci); ok('and says where the domain must point',any('vpn.example.com' in x and '5.5.5.5' in x for x in r['tell']),r)
+ok('also when it takes the place',g['sload']()['cdn_dom']=='cdn.here.com' and g['sload']()['ddns_dom']=='here')
+g['usave']([]); g['restore'](json.loads(json.dumps(b))); ok('a deleted user comes back, the records stay',[x['name'] for x in g['uload']()]==['ali1'] and g['sload']()['dns_ns']=='t.here.com')
+u=g['uload']()[0]; ok('the link of the user is the old one',g['sub_url'](u)=='https://vpn.example.com:27513/sub/'+u['sub'],g['sub_url'](u))
+ok('nothing is asked for the same server',g['restore'](dict(json.loads(json.dumps(b)),check=1))['srv']==[],g['restore'](dict(b,check=1))['srv'])
+o_=g['backup_obj'](); ok('the backup holds ports and certificate',o_['srv']['ports']['PANEL_PORT']==27513 and 'PRIVATE KEY' in o_['srv']['cert']['key'])
+b2=json.loads(json.dumps(b)); b2['settings']['addr']='9.9.9.9'; g['restore'](b2); ok('the IP of the old server is not used here',g['sload']()['addr']=='',g['sload']()['addr'])
+b2['srv']={'ip':[],'ports':{'PANEL_PORT':22,'WS_PORT':True,'SSL_PORT':-4},'hop':'9-1','cert':{'crt':'BEGIN CERTIFICATE','key':'PRIVATE KEY','name':'a\nSOURCE=x'}}; r=g['restore'](dict(b2,take=True))
+ok('a broken port or certificate is refused, the users are there',r['users']==1 and g['P']('PANEL_PORT',0)==27513 and 'certificate' in r['part'] and g['certinfo']()['domain']=='vpn.example.com' and any('SSH' in x for x in r['tell']),r)
+for x in (None,5,[],'x',{'ports':[],'cert':'x'},{'ports':None,'cert':{'crt':5,'key':[]}}): r=g['restore'](dict(b2,srv=x,take=True)); ok('odd server part %r'%(x,),r['users']==1 and not r['part'],r)
+for k in list(allk):
+    for v in (None,[],{},'\n;x',-1,1e99):
+        q=json.loads(json.dumps(b)); q.pop('srv'); q['settings'][k]=v
+        try: g['restore'](q)
+        except Exception as e: ok('odd setting %s=%r'%(k,v),0,repr(e))
+        json.dumps(g['sload']())
+ok('odd settings do not stop a restore',1)
+g['run']=lambda *a,inp=None,t=40:(calls.append((a,inp)),subprocess.CompletedProcess(a,0,'',''))[1]
+import shutil as _sh; _sh.rmtree(g['CD'],ignore_errors=True); g['wjson'](g['SETF'],S0); calls.clear()
 
 print('Trial')
 ibs=[dict(id='ia',name='A',on=True),dict(id='ib',name='B',on=True)]; keep=g['ib_load']; g['ib_load']=lambda:ibs
@@ -166,6 +200,33 @@ try:
     old=dict(g['WGPREV']); g['WGPREV'].clear(); g['WGACT'].clear(); dump[0]=('1.1.1.1',now[0]-4000,5,5); ok('WireGuard: an old handshake after a panel restart is offline',not step(0,5))
     ok('UDP Custom and V2Ray windows',g['UCW']<=30 and g['XONW']<=30 and g['WGW']>35)
 finally: g['time'].time=tt
+print('Subscription port')
+import http.client as HC
+g['Srv']=ThreadingHTTPServer; g['ss_listeners']=lambda:{}; g['run']=lambda *a,inp=None,t=40:subprocess.CompletedProcess(a,0,'','')
+def fp_():
+    s_=socket.socket(); s_.bind(('127.0.0.1',0)); q=s_.getsockname()[1]; s_.close(); return q
+def gt(p,u,m='GET',b=None):
+    c=HC.HTTPConnection('127.0.0.1',p,timeout=9); c.request(m,u,b,{'X-Req':'1'}); r=c.getresponse(); return r.status,r.read()
+u=g['uload']()[0]; p1,p2=fp_(),fp_(); g['cfg_set']('PANEL_PORT',45678); g['cfg_set']('SUB_PORT',0); g['sub_listen'](); ok('off: the link has the panel port',':45678/sub/' in g['sub_url'](u))
+r=g['port_set']({'key':'SUB_PORT','port':p1}); ok('on: the link has the own port',':%d/sub/%s'%(p1,u['sub']) in g['sub_url'](u) and r['port']==p1,r)
+ok('the link answers there',gt(p1,'/sub/'+u['sub'])[0]==200); g['cfg_set']('PANEL_PORT',45679); ok('a new panel port does not change the link',':%d/'%p1 in g['sub_url'](u))
+B_=g['BASE']; L_=[B_,B_[:-1],B_+'api/state',B_+'api/backup',B_+'api/brand',B_+'api/captcha',B_+'st/ping',B_+'manifest.webmanifest','/','/sub/','/sub/'+'0'*32,'/sub/'+u['sub']+'/../..'+B_,'//'+B_,'/sub/'+u['sub']+'?x='+B_+'api/state']
+ok('nothing of the panel answers there',all(gt(p1,x)[0]==404 for x in L_[:-1]) and b'"users"' not in gt(p1,L_[-1])[1],[(x,gt(p1,x)[0]) for x in L_])
+ok('no login there',gt(p1,B_+'api/login','POST','{"u":"admin","p":"x"}')[0]==404 and gt(p1,B_+'api/restore','POST','{}')[0]==404)
+g['port_set']({'key':'SUB_PORT','port':p2}); time.sleep(.2)
+try: gt(p1,'/'); dead=False
+except OSError: dead=True
+ok('moved: old port closed, new one answers',dead and gt(p2,'/sub/'+u['sub'])[0]==200)
+ok('an inbound can not take it','subscription links' in str(g['ib_hports']().get(p2)))
+bl=socket.socket(); bl.bind(('0.0.0.0',0)); bl.listen(); p3=bl.getsockname()[1]; g['cfg_set']('SUB_PORT',p3); g['sub_listen'](); ok('port taken by another program: links use the panel port',':45679/' in g['sub_url'](u)); bl.close(); g['sub_listen'](); ok('and come back when it is free',':%d/'%p3 in g['sub_url'](u))
+g['sub_away']([p3],'test'); ok('makes room for an inbound of a backup',g['P']('SUB_PORT',0)==0 and ':45679/' in g['sub_url'](u))
+g['port_set']({'key':'SUB_PORT','port':p1}); ok('switched off again',g['port_set']({'key':'SUB_PORT','port':0})['port']==0 and ':45679/' in g['sub_url'](u))
+CH=[]; ANS=[{'ok':0,'n':3}]; g['_ch_tcp']=lambda h,p,n=3:(CH.append(p),ANS[0])[1]; g['port_set']({'key':'SUB_PORT','port':p1}); g['IPS']['v4']='5.5.5.5'
+g['sub_check'](); i_=g['sub_info'](); ok('closed from outside: links use the panel port, the owner is told',i_['bad'] and ':45679/' in g['sub_url'](u) and len(CH)==2,(i_,CH)); ok('the port still listens',gt(p1,'/sub/'+u['sub'])[0]==200)
+ANS[0]={'err':'busy'}; g['sub_check'](); ok('nobody could look: nothing changes',g['sub_info']()['bad'])
+ANS[0]={'ok':3,'n':3}; r=g['sub_ask'](); ok('opened: links use the own port again',r['open'] and not r['bad'] and ':%d/'%p1 in g['sub_url'](u)); n_=len(CH); g['sub_check'](); ok('and it is not asked again',len(CH)==n_)
+g['cfg_set']('SUB_NEW',1); ok('news for servers that were updated',g['sub_info']()['new']); g['cfg_set']('SUB_NEW',0); g['port_set']({'key':'SUB_PORT','port':0})
+ok('zero only for the subscription port','1-65535' in err(lambda:g['port_set']({'key':'PANEL_PORT','port':0})))
 print('Start and memory')
 rp=re.search(r"<<'RUNPY'\n(.*?)\nRUNPY\n",S,re.S)[1]; pp=W+'/start/panel.py'; os.makedirs(W+'/start',exist_ok=True)
 open(pp,'w').write("import sys\nif __name__=='__main__': print(sys.argv,__file__==%r)\n"%pp); open(W+'/start/run.py','w').write(rp.replace('/opt/tunnel-panel/panel.py',pp))

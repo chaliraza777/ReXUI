@@ -2960,15 +2960,28 @@ def ssh_watch():
             p.wait()
         except Exception as e: log('ssh watch:',repr(e))
         time.sleep(30)
-PEND={}; SSHC={'ipt':0,'ss':0,'heal':0}
+PEND={}; SSHC={'ipt':0,'ss':0,'heal':0}; IPTS={}
 def ssh_collect():
     """SSH bytes per user since the last call, from the iptables counters. One 'iptables -L -Z' per family for the
     whole mangle table (was 2 per family plus checks): read and reset in one go, so nothing is counted twice."""
     cnt={}; jump={}; ok=True
     for f in FAM:
-        r=ipt(f,'-L','-n','-v','-x','-Z')
+        r=ipt(f,'-S','-v','-Z') if IPTS.get(f) else ipt(f,'-L','-n','-v','-x','-Z')
+        if r.returncode and not IPTS.get(f):   # iptables 1.8.11 (Debian 13, Ubuntu 26.04) does not take -n together with -Z
+            r=ipt(f,'-S','-v','-Z')
+            if not r.returncode: IPTS[f]=1
         if r.returncode: ok=False; continue
         ch=None
+        if IPTS.get(f):   # -A REXUI_OUT ... --comment u1234 -c packets bytes (-j ...)
+            for l in r.stdout.splitlines():
+                p=l.split()
+                if p[:1]!=['-A'] or len(p)<4: continue
+                j=re.search(r' -j (\S+)',l); m=re.search(r' --comment "?u(\d+)"?(?= )',l); b=re.search(r' -c \d+ (\d+)(?= |$)',l.rstrip())
+                if p[1] in ('INPUT','OUTPUT') and j and j[1] in CH: jump[(f,j[1])]=1
+                if p[1] not in CH or not m or not b: continue
+                cnt[(f,p[1],int(m[1]))]=int(b[1])
+                x=PEND.setdefault(int(m[1]),{'up':0,'down':0}); x['up' if p[1]=='REXUI_OUT' else 'down']+=int(b[1])
+            continue
         for l in r.stdout.splitlines():
             if l.startswith('Chain '): ch=l.split()[1]; continue
             p=l.split()

@@ -35,6 +35,7 @@
 - If the panel stops right after a change, V2Ray still gets the new settings at the next start
 - A banned address is refused by OpenVPN at the login already
 - UDP of SSH users (calls, games, video over UDPGW) now counts for their data limit
+- The traffic of SSH users is counted by the firewall on Debian 13 and Ubuntu 26.04 too
 - The data limit ends the connection sooner on fast lines, and a usage reset really starts at zero
 - A new password closes the connections that were made with the old one, and a disabled user stays locked
 - If V2Ray does not accept a change, the panel tells you, and ended users are cut off anyway

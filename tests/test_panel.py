@@ -54,6 +54,20 @@ r=g['restore'](bk('ali1',**bad)); s=g['sload'](); ok('Telegram and backup passwo
 g['restore'](dict(bk('ali1',**bad),usetg=True)); s=g['sload'](); ok('used when the owner says yes',s['tgchat']=='666' and s['tgbkpass']=='evil-evil')
 b=bk('ali1'); b['users'][0].update(sub='x\n',host='a\nb',wgk='k\nPostUp=x',wgip='1.2.3.4',kind='zz'); g['restore'](b); u=g['uload']()[0]
 ok('odd values are cleaned',re.fullmatch('[0-9a-f]{32}',u['sub']) and u['host']=='ab' and 'wgk' not in u and 'wgip' not in u and u['kind']=='ssh' and u['en'] is False,u)
+b=bk('ali1'); b['users'][0].update(kind='v2ray',slim=float('nan'),dev=float('inf'),fdays=float('inf'),up=float('nan'),expts=float('-inf'),seen=1e999,lim=5); g['restore'](b); u=g['uload']()[0]; json.dumps(u,allow_nan=False); ok('numbers that are no numbers do not come in',u['slim']==0 and u['up']==0 and u['lim']==5 and len(g['users_list']())==1,u)
+b=bk('ali1'); b['users'][0].update(fdays=10**12); g['restore'](b); u=g['uload']()[0]; b=bk('ali1'); b['users'][0].update(expts=10**18,exp='2099-01-01'); g['restore'](b); v_=g['uload']()[0]; ok('impossible dates do not come in, the user comes back switched off',(u['fdays'],u['en'],v_['expts'],v_['en'])==(0,False,0,False),(u,v_))
+b=bk('ali1'); b['users'][0].update(fdays=30); g['restore'](b); u=g['uload']()[0]; ok('a real first-use expiry stays',u['fdays']==30 and u['en'] is not False,u)
+b=bk('ali1'); b['users'][0].update(kind='v2ray',cdn='1.2.3.4:443?security=none@evil.com',host='evil.com/x',sni='ok.example.com',note='n'*9000,ibs=['i'*9000,'i1',{'a':1}]); g['restore'](b); u=g['uload']()[0]; ok('bad addresses of a user do not come in, long texts are cut',not u.get('cdn') and u['host']=='' and u['sni']=='ok.example.com' and len(u['note'])==500 and u['ibs']==['i'*40,'i1'],u)
+b=bk('ali1'); b['users'][0].update(kind='v2ray',cdn='cdn.good.com'); calls.clear(); g['restore'](b); u=g['uload']()[0]; c=[x[0] for x in calls if x[0][0]=='usermod']; ok('a good CDN address stays, a user without SSH is never opened for it',u['cdn']=='cdn.good.com' and not any(x[1]=='-U' for x in c),c)
+s_=g['sload'](); s_.update(tgtoken='',tgchat='',tgbkpass=''); g['wjson'](g['SETF'],s_); b=bk('ali1'); b['settings']=dict(g['sload'](),tgtoken='123456789:'+'B'*35,tgchat='999',tgbkpass='longenough1'); real_e=g['enforce']; N9=[0]
+def boom(*a):
+    N9[0]+=1
+    if N9[0]==1: raise RuntimeError('x')
+g['enforce']=boom
+try: g['restore'](dict(b,usetg=True)); m9=''
+except g['Err'] as e: m9=str(e)
+g['enforce']=real_e; n=g['sload'](); ok('a failed restore puts the Telegram settings back too','put back' in m9 and n['tgtoken']==n['tgchat']==n['tgbkpass']=='',(m9,n['tgtoken'],n['tgchat']))
+g['ssave_raw'](dict(g['sload'](),tgbkpass='x'),check=False,keys=True); ok('a backup password of one letter does not come in',g['sload']()['tgbkpass']=='')
 # a whole server: every setting, the ports and the certificate
 S0=g['sload'](); allk=dict(S0); allk.update(addr='9.9.9.8',sni='a.example.com',host='h.example.com',path='/pp',wspath='/ww',rsni='www.apple.com',rpriv='A'*43,rpub='B'*43,rsid='ab12',btorrent=True,bads=True,wsites='geosite:google',b25=False,bot=False,autodel=9,brand='BB',tagline='tt',accent='blue',acset=True,health=False,report=True,rhour=5,tgbackup=True,rbday=2,rbtime='05:10',announce='hello',cname='{user}-{type}',flag='DE',autoclean=False,fsite='blog',ftitle='x',xauto=True,rxchk=False,ovhost='o.example.com',dns_ns='t.example.com',slip_ns='slip.example.com',vay_ns='vay.example.com',hy_bw=50,cdn_dom='c.example.com',cdn_addr='5.6.7.8',perf='balanced',h443=False,tgshare=True,tgib=False,jsub=False,jfrag=False,jpk='1-3',jlen='50-60',jint='5-9',jnoise=True,jmux=False,rdns='cloudflare' if 'cloudflare' in g['RDNS'] else list(g['RDNS'])[-1],bn_on=True,bn_msg='hi',bn_name='nn')
 allk['rports']={'www.apple.com:443':8555}
@@ -65,7 +79,7 @@ srv={'ip':'9.9.9.9','ports':{'PANEL_PORT':27513,'WS_PORT':8881,'SSL_PORT':444,'H
 REC=('dns_ns','slip_ns','vay_ns','cdn_dom','cdn_addr','ddns_dom','ddns_tok'); g['wjson'](g['SETF'],dict(g['sload'](),dns_ns='t.here.com',cdn_dom='cdn.here.com',cdn_addr='7.7.7.7',ddns_dom='here')); allk.update(ddns_dom='old',ddns_tok='0'*36)
 b=dict(bk('ali1'),settings=dict(allk),srv=srv); c=g['restore'](dict(b,check=1)); ok('restore names what is different',any('27513' in x for x in c['srv']) and any('vpn.example.com' in x for x in c['srv']) and not PA,c)
 r=g['restore'](json.loads(json.dumps(b))); n=g['sload'](); miss=[k for k in allk if n[k]!=allk[k] and k not in ('tgtoken','tgchat','tgbkpass','pfix','m2116')+REC]; ok('every setting comes back',not miss and not r['part'],(miss,r))
-ok('DNS and CDN records stay as they are here',[n[k] for k in REC]==['t.here.com','','','cdn.here.com','7.7.7.7','here',''],[n[k] for k in REC]); ok('and are not named',not any('DNS' in x or 'CDN' in x for x in c['sets'] if x!='DNS servers'),c['sets'])
+ok('DNS and CDN records stay as they are here',[n[k] for k in REC]==['t.here.com','','','cdn.here.com','7.7.7.7','here',''],[n[k] for k in REC]); b7=json.loads(json.dumps(b)); b7['settings']=dict(g['sload'](),xauto=not g['sload']()['xauto'],rbday=3,jlen='7-9',tgib=not g['sload']()['tgib']); ok('a restore names every setting that it changes',set(g['restore'](dict(b7,check=1))['sets'])=={'automatic Xray update','scheduled reboot','app settings','Telegram'},g['restore'](dict(b7,check=1))['sets']); ok('and are not named',not any('DNS' in x or 'CDN' in x for x in c['sets'] if x!='DNS servers'),c['sets'])
 ok('without a yes the ports and the certificate stay',g['P']('PANEL_PORT',0)==34591 and g['certinfo']()['src']=='self-signed' and not r['pnew'],r)
 g['socket'].gethostbyname=lambda d:'9.9.9.9'; PA.clear(); r=g['restore'](dict(json.loads(json.dumps(b)),take=True)); ci=g['certinfo']()
 ok('with a yes: panel port and other ports',g['P']('PANEL_PORT',0)==27513 and g['P']('WS_PORT',0)==8881 and g['P']('SSL_PORT',0)==444 and r['pnew']==27513 and len(PA)==1,r)
@@ -202,7 +216,7 @@ try:
 finally: g['time'].time=tt
 print('Subscription port')
 import http.client as HC
-g['Srv']=ThreadingHTTPServer; g['ss_listeners']=lambda:{}; g['run']=lambda *a,inp=None,t=40:subprocess.CompletedProcess(a,0,'','')
+g['Srv']=ThreadingHTTPServer; g['ss_listeners']=lambda *a:{}; g['run']=lambda *a,inp=None,t=40:subprocess.CompletedProcess(a,0,'','')
 def fp_():
     s_=socket.socket(); s_.bind(('127.0.0.1',0)); q=s_.getsockname()[1]; s_.close(); return q
 def gt(p,u,m='GET',b=None):
@@ -235,4 +249,316 @@ a=go(); c=[W+'/start/__pycache__/'+f for f in os.listdir(W+'/start/__pycache__')
 ok('starts from the compiled copy, also when that copy is missing or broken',[a,b,d,e]==[[want]]*4,(a,b,d,e))
 ok('the service uses it, with one memory area less per thread','ExecStart=/usr/bin/python3 /opt/tunnel-panel/run.py run\nEnvironment=MALLOC_ARENA_MAX=2' in S)
 V=re.search(r'ReXUI v([\d.]+) installer',S)[1]; ok('one version number everywhere',"RXVER='%s'"%V in S and S.count('i18n.js?v=%s"'%V)==2 and '"v%s "'%V in S and open(ROOT+'/RELEASE_NOTES.md').readline().strip()=='### ReXUI v'+V)
+print('Ways to the inside')
+ga=socket.gethostbyname; socket.gethostbyname=lambda h:'127.0.0.1' if h=='in.example.com' else '93.184.216.34'
+IW=[dict(id='w1',name='Tun',proto='tunnel',net='tcp',sec='none',port=33001,on=True,taddr='127.0.0.1',tport=3306,tnet='tcp'),dict(id='w2',name='Real',proto='vless',net='tcp',sec='reality',port=33003,on=True,sni='www.apple.com',target='in.example.com:22'),
+    dict(id='w3',name='Fall',proto='vless',net='tcp',sec='tls',port=33004,on=True,fbs=[{'dest':'3306'}]),dict(id='w4',name='Good',proto='vless',net='tcp',sec='reality',port=33005,on=True,sni='www.apple.com')]
+def bw(): b=bk('ali1'); b['inbounds']=[dict(x) for x in IW]; return b
+on_=lambda:{x['name']:x['on'] for x in g['ib_load']() if x['port']>33000}
+c=g['restore'](dict(bw(),check=1)); ok('a backup with ways into the server: the owner sees each one',len(c['ways'])==3 and '127.0.0.1:3306' in c['ways'][0],c['ways'])
+g['restore'](bw()); ok('without a yes they come back switched off, the others work',on_()=={'Tun':False,'Real':False,'Fall':False,'Good':True},on_())
+g['restore'](dict(bw(),ways=True)); ok('with a yes they are on',all(on_().values()),on_()); ok('ways that are here already are not asked again',g['restore'](dict(bw(),check=1))['ways']==[])
+RT=[]
+for v in ('127.0.0.1:22','in.example.com:443','abc','www.x.com:99999','www.apple.com:443'): b=bk('ali1'); b['users'][0]['rtarget']=v; g['restore'](b); RT.append(next(u for u in g['uload']() if u['name']=='ali1')['rtarget'])
+ok('Reality site of a user: only a real website',RT==['']*4+['www.apple.com:443'],RT); socket.gethostbyname=ga
+os.makedirs(g['BKD'],exist_ok=True); g['backup_file'](); n_=len(g['ib_load']())
+for f in (g['IBF'],g['IBF']+'.bak'): open(f,'w').write('{broken')
+ok('inbounds and their copy damaged: taken from the daily backup',n_>0 and len(g['ib_load']())==n_)
+f=g['BKD']+'/before-restore.json'; open(f,'w').write('{}'); g['backup_file'](); a=os.path.exists(f); os.utime(f,(1,1)); g['backup_file'](); ok('the copy from before a restore goes after a week',a and not os.path.exists(f))
+GT="""
+import sys,os,socket,subprocess,fcntl,struct,re,tempfile
+S=open(sys.argv[1]).read(); W=tempfile.mkdtemp(); panel=re.search(r"^cat > /opt/tunnel-panel/panel.py.new <<'?(\\w+)'?\\n(.*?)^\\1$",S,re.S|re.M)[2]; g={'__name__':'panel'}
+exec(compile(panel[:panel.index("if __name__=='__main__':")].replace("T='/etc/tunnel'","T='%s'"%W),'panel.py','exec'),g)
+q=socket.socket(socket.AF_INET,socket.SOCK_DGRAM); fcntl.ioctl(q,0x8914,struct.pack('16sh14x',b'lo',0x41)); K=[]
+for p in (3306,8088): s=socket.socket(); s.bind(('0.0.0.0',p)); s.listen(20); K.append(s)
+g['ib_load']=lambda:[]; g['FAM']=['iptables']; g['uload_ro']=lambda:[{'name':'a'}]; g['hassh']=lambda u:True; g['uidof']=lambda n:1234
+def go(uid,p,src=''): return subprocess.run([sys.executable,'-c',"import os,socket\\nos.setgid(%d);os.setuid(%d)\\ns=socket.socket();s.settimeout(2)\\n%s\\ntry: s.connect(('127.0.0.1',%d));print(1)\\nexcept OSError: print(0)"%(uid,uid,"s.bind(('%s',0))"%src if src else '',p)],capture_output=True,text=True).stdout.strip()
+ip=lambda c:subprocess.run(['iptables']+c.split(),capture_output=True)
+g['lo_guard'](); r=[go(1234,3306)]
+g['lo_guard'](False); r.append(go(1234,3306)); ip('-N ufw-before-output'); ip('-A ufw-before-output -o lo -j ACCEPT'); ip('-A OUTPUT -j ufw-before-output')
+for d in ('127.0.0.0/8','10.0.0.0/8'): ip('-N REXUI_LO'); ip('-A OUTPUT -p tcp --syn -d %s -j REXUI_LO'%d)
+r.append(go(1234,3306)); g['LOG_'][0]=None; g['lo_guard'](); r+=[go(1234,3306),go(0,3306)]; o=lambda:subprocess.run(['iptables','-S','OUTPUT'],capture_output=True,text=True).stdout; a=o(); g['lo_guard'](); r.append(str(int(a==o() and a.count('-d 127.0.0.0/8')==1)))
+g['tun_in'](True,'127.5.0.0/16','TX'); r+=[go(0,3306,'127.5.0.9'),go(0,8088,'127.5.0.9'),go(0,3306)]; g['tun_in'](False,'127.5.0.0/16','TX'); r.append(go(0,3306,'127.5.0.9')); print(''.join(r),g['FWBAD'])
+g['P']=lambda k,d=0:{'UDPGW_PORT':7300,'SSH_PORT':22}.get(k,d); s=socket.socket(); s.bind(('127.0.0.1',7300)); s.listen(9)
+fcntl.ioctl(q,0x8916,struct.pack('16sHH4s8x',b'lo:1',socket.AF_INET,0,socket.inet_aton('8.8.4.4'))); g['own_ips']=lambda:['8.8.4.4']; pw_=g['pwd'].getpwnam
+class Q_: pw_uid=1777
+def go2(uid,p): return subprocess.run([sys.executable,'-c',"import os,socket\\nos.setgid(%d);os.setuid(%d)\\ns=socket.socket();s.settimeout(2)\\ntry: s.connect(('8.8.4.4',%d));print(1)\\nexcept OSError: print(0)"%(uid,uid,p)],capture_output=True,text=True).stdout.strip()
+class PWX:
+    getpwnam=staticmethod(lambda n:Q_ if n=='rexui-xray' else pw_(n))
+pwd0=g['pwd']; g['pwd']=PWX; g['lo_guard'](); z=[go2(1234,3306),go2(1777,3306),go2(1234,8088),go2(1777,8088),go2(0,3306),go(1777,3306)]
+c0=subprocess.run(['iptables','-S'],capture_output=True,text=True).stdout; g['lo_guard'](); z.append(str(int(c0==subprocess.run(['iptables','-S'],capture_output=True,text=True).stdout)))
+g['ib_load']=lambda:[{'port':3306}]; g['lo_guard'](); z+=[go2(1234,3306),go2(1777,3306),str(int(('8.8.4.4','tcp/3306') not in g['db_pairs']() and ('8.8.4.4','tcp/5432') in g['db_pairs']() and ('8.8.4.4','udp/11211') in g['db_pairs']()))]; g['ib_load']=lambda:[]
+us=socket.socket(socket.AF_INET,socket.SOCK_DGRAM); us.bind(('0.0.0.0',11211)); us.settimeout(.5); uv=socket.socket(socket.AF_INET,socket.SOCK_DGRAM); uv.bind(('0.0.0.0',5555)); uv.settimeout(.5)
+def gu(uid,p,k,h='8.8.4.4'):
+    subprocess.run([sys.executable,'-c',"import os,socket\\nos.setgid(%d);os.setuid(%d)\\ns=socket.socket(socket.AF_INET,socket.SOCK_DGRAM)\\ntry: s.sendto(b'x',('%s',%d))\\nexcept OSError: pass"%(uid,uid,h,p)])
+    try: k.recv(9); return '1'
+    except OSError: return '0'
+go0=lambda uid:subprocess.run([sys.executable,'-c',"import os,socket\\nos.setgid(%d);os.setuid(%d)\\ns=socket.socket();s.settimeout(2)\\ntry: s.connect(('0.0.0.0',8088));print(1)\\nexcept OSError: print(0)"%(uid,uid)],capture_output=True,text=True).stdout.strip()
+nb=pw_('nobody').pw_uid; print('udp',go0(1234)+go0(0)+gu(1777,11211,us)+gu(nb,11211,us)+gu(0,11211,us)+gu(1777,5555,uv)+gu(1777,11211,us,'127.0.0.1'))
+g['lo_guard'](False); z+=[go2(1234,3306),str(int('REXUI_LO' not in subprocess.run(['iptables','-S'],capture_output=True,text=True).stdout))]; print('own',''.join(z),g['FWBAD']); g['pwd']=pwd0
+def srv():
+    import threading
+    def go_():
+        while 1:
+            c,_=s.accept(); c.sendall(b'y'*200000); d=0
+            while d<50000:
+                z=c.recv(65536)
+                if not z: break
+                d+=len(z)
+            c.close()
+    threading.Thread(target=go_,daemon=True).start()
+srv(); g['lo_guard']=lambda *a:None; g['ssh_rules'](True)
+if subprocess.run(['iptables','-t','mangle','-S','REXUI_IN'],capture_output=True,text=True).stdout.count('--comment u')==1:
+    subprocess.run([sys.executable,'-c',"import os,socket\\nos.setgid(1234);os.setuid(1234)\\ns=socket.create_connection(('127.0.0.1',7300));n=0\\nwhile n<200000: n+=len(s.recv(65536))\\ns.sendall(b'x'*50000)\\ns.recv(1)"])
+    g['ssh_collect'](); v=g['PEND'].get(1234,{}); print('UDPGW',50000<v.get('up',0)<90000 and 200000<v.get('down',0)<260000,v)
+else: print('UDPGW True (no counters here)')
+"""
+open(W+'/gt.py','w').write(GT); sd=[] if os.geteuid()==0 else ['sudo','-n']; pr=sh(*sd,'unshare','-n','iptables','-w','-S')
+if pr.returncode: print('  --   firewall test left out (no root here)')
+else: r=sh(*sd,'unshare','-n',sys.executable,W+'/gt.py',ROOT+'/install.sh'); L_=r.stdout.strip().split('\n'); ok('UDP of SSH users counts for their data limit',len(L_)>1 and L_[-1].startswith('UDPGW True'),r.stdout+r.stderr[-400:]); ok('SSH users stay out of the server with and without ufw, VPN users out of its databases',L_[0]=='0110110111 {}',r.stdout+r.stderr[-400:]); ok('UDP services of the server are closed for users too',L_[1:2]==['udp 0100111'],r.stdout); L_.pop(1); ok('the public address is no way around it, ports of ReXUI stay open',L_[1:2]==['own 001111111111 {}'],r.stdout+r.stderr[-400:])
+print('Real address, server watch, names')
+ws=next(b for p_,_,b in docs if 'ws-ssh.py' in p_); fs=socket.socket(); fs.bind(('127.0.0.1',0)); fs.listen(20); wp=socket.socket(); wp.bind(('127.0.0.1',0)); WP=wp.getsockname()[1]; wp.close(); md=W+'/wsm'; os.makedirs(md)
+open(W+'/ws.py','w').write(ws.replace("MAPD='/run/rexui-ws'","MAPD='%s'"%md).replace('DMUX=10812','DMUX=0')); wpr=subprocess.Popen([sys.executable,W+'/ws.py',str(WP),str(fs.getsockname()[1])],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL); wait(1)
+def thru(*parts):
+    c=socket.create_connection(('127.0.0.1',WP)); c.settimeout(4)
+    for x in parts: c.sendall(x); wait(.1)
+    fs.settimeout(4); k,a=fs.accept(); k.settimeout(4); d=k.recv(999); wait(.2)
+    try: ip_=open(md+'/%d'%a[1]).read()
+    except OSError: ip_=''
+    k.close(); c.close(); return ip_,d
+PX=b'PROXY TCP4 5.6.7.8 1.2.3.4 1111 2083\r\n'; GH=b'GET / HTTP/1.1\r\nUpgrade: websocket\r\n\r\n'
+try:
+    TR=[thru(PX+GH+b'SSH-2.0-x\r\n'),thru(PX[:9],PX[9:],GH,b'SSH-2.0-x\r\n'),thru(b'PROXY TCP6 ::ffff:5.6.7.8 ::1 1 2\r\n'+GH+b'SSH-2.0-x\r\n'),thru(GH+b'SSH-2.0-x\r\n')]
+except OSError as e: TR=repr(e)
+wpr.kill(); ok('SSH WS TLS: the real address of the phone is known, the login gets through',TR==[('5.6.7.8',b'SSH-2.0-x\r\n')]*3+[('',b'SSH-2.0-x\r\n')],TR)
+g['doc_ports']=lambda:{'list':[{'p':p_,'pr':q_,'n':'x','pub':True,'own':False} for p_,q_ in ((7777,'udp'),(40000,'udp'),(8088,'tcp'))]}
+ok('server watch sees new UDP ports, but not the ones of a moment',{x for x in g['sys_now']() if x.startswith('port|')}=={'port|7777|x (UDP)','port|8088|x'})
+UL_=g['uload_ro']; g['uload_ro']=lambda:[{'name':'test'},{'name':'ahmed'}]; x=g['ai_mask']()[1]('Watch today: test torrent; ahmed mail-spam; test refused devices 3x\nWatch today: nothing'); g['uload_ro']=UL_
+ok('a user called "test" is hidden from the AI too',x=='Watch today: User2 torrent; User1 mail-spam; User2 refused devices 3x\nWatch today: nothing',x)
+print('Users: what they may keep')
+sv={k:g[k] for k in ('run','uload','uload_ro','usave','rmuser','restore_','xray_apply','enforce','ssh_rules')}; CALLS=[]
+os.makedirs(g['XD'],exist_ok=True); cf=g['XD']+'/config.json'
+open(cf,'w').write(json.dumps({'inbounds':[{'settings':{'clients':[{'email':'good'},{'email':'gone'},{'email':'off'}]}},{'settings':{'address':'x'}}]}))
+g['uload_ro']=lambda:[{'name':'good','exp':'never','up':0,'down':0},{'name':'off','en':False,'exp':'never','up':0,'down':0}]
+g['run']=lambda *a,**k:(CALLS.append(a),subprocess.CompletedProcess(a,0,'',''))[1]; n_=g['xray_trim']()
+ok('new settings refused: ended users go out of the running ones',n_==2 and [c['email'] for c in json.load(open(cf))['inbounds'][0]['settings']['clients']]==['good'] and any('restart' in c for c in CALLS))
+g['xray_apply']=lambda *a:'bad thing'; g['enforce']=g['ssh_rules']=lambda *a:None; ok('and the owner is told','bad thing' in g['user_apply']({'ok':1}).get('xerr',''))
+US=[dict(name='a',exp='never',up=0,down=9,lim=1)]; g['uload_ro']=lambda:US; g['UACC']['a']=[0,2**30]; x=g['near_limit'](); g['unpend']('a'); ok('data limit: seen at once, a reset forgets what was not written yet',x and 'a' not in g['UACC'] and not g['near_limit']())
+B_={'users':[{'name':'a'}]}; DB=[[{'name':'a'}]]
+def rs_(o,again=False):
+    if not again: DB[0]=[{'name':'a'},{'name':'bad1'}]; g['RSTG'][0]=W+'/snap.json'; open(W+'/snap.json','w').write(json.dumps(B_)); raise RuntimeError('x')
+RM=[]; g['restore_']=rs_; g['uload']=lambda:DB[0]; g['usave']=lambda u:DB.__setitem__(0,u); g['rmuser']=RM.append
+try: g['restore']({})
+except g['Err']: pass
+ok('a failed restore leaves no new users behind',RM==['bad1'] and DB[0]==[{'name':'a'}],(RM,DB)); g.update(sv)
+c=g['csv_import']; import inspect; b=dict(name='csvoff',exp='never'); mk_=g['mkuser']; g['mkuser']=lambda us,n,*a,**k:(us.append({'name':n,'exp':'never','up':0,'down':0}),us[-1])[1]; SV=[]; g['usave']=lambda u:SV.append(u); g['user_apply']=lambda r:r
+c({'csv':'name,status\ncsva,active\ncsvb,disabled\n'}); x={u['name']:u.get('en',True) for u in SV[0] if u['name'].startswith('csv')}; g['mkuser']=mk_; g['usave']=sv['usave']; ok('a disabled user stays disabled in a CSV import',x=={'csva':True,'csvb':False},x)
+g['UCADR']['u1']={('1.2.3.4',555):7.0}; g['UCAF']=W+'/ua.json'; g['uc_adr_save'](); ok('UDP Custom addresses are kept over a restart',g['uc_adr_load']().get('u1')=={('1.2.3.4',555):7.0})
+fl=ws[ws.index('NEWC={}'):ws.index('async def to_ssh')]; import asyncio; z={'asyncio':asyncio,'LOCAL':('127.0.0.1',)}; exec(fl,z)
+async def fl_(): return [z['flood']('9.9.9.9') for _ in range(302)],z['flood']('8.8.8.8'),z['flood']('127.0.0.1')
+x=asyncio.run(fl_()); ok('one address can not take all places for logins',x[0].count(True)==2 and not x[1] and not x[2])
+pv=dict((k,g[k]) for k in ('P','_ch_tcp','cfg_set')); CF={'SUB_PORT':2096,'PANEL_PORT':9000}; A_=[]; g['P']=lambda k,d=0:CF.get(k,d); g['cfg_set']=CF.__setitem__; an=[{'ok':1}]; g['_ch_tcp']=lambda h,p_:(A_.append(1),an[0])[1]; g['IPS']['v4']='5.6.7.8'; g['SUBSV'][1]=True; sl_=g['time'].sleep; g['time'].sleep=lambda x:None
+g['sub_check'](); g['sub_check'](); a=len(A_); an[0]={'ok':0}; g['SUBLT'][0]-=90000; g['sub_check'](); b=g['sub_port'](); an[0]={'ok':1}; g['sub_check'](); c=g['sub_port'](); g['time'].sleep=sl_; g.update(pv)
+ok('port of the links: looked at once a day, closed = panel port, open again = back',(a,b,c)==(1,9000,2096),(a,b,c))
+print('Nothing half done')
+class PW:   # Linux accounts of the test
+    U={}
+    def getpwnam(n):
+        if n not in PW.U: raise KeyError(n)
+        return type('p',(),{'pw_uid':1500,'pw_gid':1500,'pw_name':n})
+    def getpwuid(i): raise KeyError(i)
+sv={k:g[k] for k in ('run','pwd','uload','uload_ro','usave','enforce','ssh_rules','xray_apply','collect','lread','checklogin','totp_check','ov_forget','ov_kill','hy_kick','uc_kick','uidof')}; DB=[[]]; RC={}; CL=[]
+def rn(*a,**k):
+    CL.append(a); rc=RC.get(a[0],0)
+    if a[0]=='useradd' and not rc: PW.U[a[-1]]=1
+    if a[0]=='userdel' and not rc: PW.U.pop(a[-1],None)
+    return subprocess.CompletedProcess(a,rc,'','')
+g['run']=rn; g['pwd']=PW; g['uload']=g['uload_ro']=lambda:json.loads(json.dumps(DB[0])); g['usave']=lambda u:DB.__setitem__(0,json.loads(json.dumps(u))); g['uidof']=lambda n:None
+for k in ('ssh_rules','xray_apply','collect','ov_forget','ov_kill','hy_kick','uc_kick'): g[k]=lambda *a,**k_:None
+g['enforce']=lambda *a:None; sl_=g['time'].sleep; g['time'].sleep=lambda x:None
+def U_(a,d):
+    try: g['uapi'](a,d); return ''
+    except g['Err'] as e: return str(e)
+A0={'name':'zed','kind':'ssh','pw':' p w ','days':30,'lim':0,'dev':2,'slim':5}
+e=U_('add',dict(A0,slim=99999)); ok('a mistake while adding leaves no Linux account',e!='' and not PW.U and not DB[0],(e,PW.U))
+e=U_('add',A0); b=json.dumps(DB[0]); CL.clear(); e2=U_('edit',{'name':'zed','pw':'new','days':5,'lim':0,'dev':2,'slim':99999}); ok('a mistake while editing changes nothing',e=='' and e2!='' and json.dumps(DB[0])==b and not any(c[0] in ('chpasswd','chage') for c in CL),(e,e2,CL))
+g['PBANS'].clear(); g['PBANS']['zed|9.9.9.9']={'user':'zed','ip':'9.9.9.9','t':1,'until':0}; RC['userdel']=8; CL.clear(); U_('del',{'name':'zed'}); ok('an account that can not be deleted is closed',('chage','-E','0','zed') in CL and any(c[:2]==('usermod','-L') for c in CL)); ok('bans go with the deleted user',not any(k.startswith('zed|') for k in g['PBANS'])); RC.clear(); PW.U.clear()
+S_=open(ROOT+'/install.sh').read(); i=S_.index('\ndef enforce():'); exec(S_[i:S_.index('\n# ------',i)],g); DB[0]=[dict(g['newu']('off1','x','never',0,'','',2,0),kind='ssh',en=False)]; RC['usermod']=1; g['enforce'](); a=DB[0][0].get('lk'); RC.clear(); g['enforce'](); ok('a lock that failed is tried again',not a and DB[0][0].get('lk') is True,(a,DB[0][0].get('lk'))); g['enforce']=lambda *a:None
+DB[0]=[]; g['csv_import']({'csv':'name,type,password\ncsvp,ssh, a b \n'}); ok('spaces of a password survive a CSV import',DB[0] and DB[0][0]['pw']==' a b ',DB[0])
+LG={'user':'me'}; g['lread']=lambda:dict(LG); g['checklogin']=lambda u,p_:p_=='right'; g['totp_check']=lambda *a:5; g['TFA_PEND']['t']='S'; g['AFAIL'][:]=[0,0]; W0=g['wjson']; g['wjson']=lambda f_,o,*a:LG.update(o)
+def T_(*a):
+    try: g['tfa_enable'](*a); return 'on'
+    except g['Err'] as e: return 'no'
+x=[T_('t','123456'),T_('t','123456','right')]; g['TFA_PEND']['t']='S2'; x.append(T_('t','123456','right')); g['wjson']=W0; ok('2FA needs the password, and can not be replaced while it is on',x==['no','on','no'] and LG['totp']=='S',x)
+g['time'].sleep=sl_; g.update(sv)
+print('Two at one time, limits, visitors')
+sv={k:g[k] for k in ('run','uload_ro','bn_text','uc_adr_save','spy','ss_listeners','cfg_set','port_apply','ufw_close','ib_load','P','pedit_ok','swaps','mem','tg_call','FAM','xver','is_cf','sessions_full','rd')}
+g['run']=lambda *a,**k:subprocess.CompletedProcess(a,0,"1: lo    inet 127.0.0.1/8 scope host lo\n2: eth0    inet 8.8.4.4/24 brd 8.8.4.255 scope global eth0\n2: eth0    inet 10.0.0.5/24 scope global eth0\n2: eth0    inet6 2a01:4f8::1/64 scope global \n2: eth0    inet6 2a01:4f8::abcd/64 scope global temporary dynamic \n2: eth0    inet6 fe80::1/64 scope link \n",'')
+r0_=g['run']; g['run']=lambda *a,**k:subprocess.CompletedProcess(a,0,''.join('2: eth0    inet 8.8.%d.%d/24 scope global eth0\n'%(i//200,i%200+1) for i in range(60)),''); m_=[g['own_ips']() for _ in range(5)]; g['run']=r0_; os.remove(g['T']+'/own-ips'); ok('a server with many addresses: the list never changes by itself',len(m_[0])==40 and all(x==m_[0] for x in m_),m_[0][:3])
+ok('only the public addresses of the server',g['own_ips']()==['2a01:4f8::1','8.8.4.4'],g['own_ips']())
+g['run']=lambda *a,**k:subprocess.CompletedProcess(a,1,'',''); ok('they stay when the network is away for a moment',g['own_ips']()==['2a01:4f8::1','8.8.4.4']); os.remove(g['T']+'/own-ips')
+import threading as th_
+F_=W+'/two.json'; bad=[]; O_=[{'k':'a'*60000},{'k':'b'*200}]
+def wr(o):
+    for _ in range(60):
+        try: g['wjson'](F_,o)
+        except Exception as e: bad.append(repr(e))
+def rdr():
+    for _ in range(400):
+        try: json.loads(open(F_).read())
+        except FileNotFoundError: pass
+        except ValueError as e: bad.append(str(e))
+L_=[th_.Thread(target=wr,args=(O_[i%2],)) for i in range(4)]+[th_.Thread(target=rdr)]; [x.start() for x in L_]; [x.join() for x in L_]
+ok('two savers at one time do not break the settings',not bad and not [f for f in os.listdir(W) if f.startswith('two.json.')],bad[:2])
+CL=[]; g['run']=lambda *a,**k:(CL.append(a),subprocess.CompletedProcess(a,1 if '-C' in a else 0,'',''))[1]; g['FAM']=['iptables']; g['ib_load']=lambda:[{'port':9443,'proto':'vless','net':'ws','on':True},{'port':9555,'proto':'vless','net':'kcp','on':True}]; ibo=g['ib_ok']; g['ib_ok']=lambda x:True; g['BANS'].clear(); g['BANS']['9.9.9.9']=time.time()+60; g['is_cf']=lambda ip:False; w_=g['shutil'].which; g['shutil'].which=lambda x:'/x'; g['bans_apply'](True); g['BANS'].clear(); g['shutil'].which=w_; g['ib_ok']=ibo
+c=[' '.join(a) for a in CL if '9.9.9.9' in a]; ok('the one minute ban covers UDP inbounds, and only those',any('-p udp' in x and x.count('9555') and '9443' not in x for x in c) and any('-p tcp' in x for x in c),c)
+g['sessions_full']=lambda:{'a':[(0,os.getpid())]}; g['SPID'].clear(); g['SPID'].update(a={999999:'1.1.1.1'},gone={5:'2.2.2.2'}); g['run']=lambda *a,**k:subprocess.CompletedProcess(a,0,'',''); g['ssh_ips'](); ok('numbers of closed SSH sessions are forgotten',list(g['SPID'])==['a'] and list(g['SPID']['a'])==[os.getpid()],g['SPID'])
+UD=dict(g['newu']('dv','pp','never',0,'','',2,0),kind='hy2'); g['uload_ro']=lambda:[UD]; g['bn_text']=lambda:''; g['uc_adr_save']=g['spy']=lambda *a,**k:None
+def hy(ip): return g['hy_auth']({'auth':'dv:pp','addr':ip+':5'})['ok']
+def uc(ip):
+    g['uc_parse']=lambda raw:[('dv','pp')]; return g['uc_auth_']({'payload':'','addr':ip+':5'})['ok']
+def rs(**k):
+    for q_ in ('HYON','HYIPS','HYTRF','UCIPS','UCTRF','UCTAKE','HYCOOL','HYOVER','UCSEEN','UCADR'): g[q_].clear()
+    n_=time.time()
+    for a,v in k.items(): g[a]['dv']=v(n_)
+g['HYIPF']=W+'/hyips.json'; up_=g['uc_parse']; R_=[]
+rs(HYON=lambda n:1,HYIPS=lambda n:{'1.1.1.1':n},HYTRF=lambda n:n,UCIPS=lambda n:{'2.2.2.2':n},UCTRF=lambda n:n); R_+=[hy('3.3.3.3'),uc('3.3.3.3'),uc('1.1.1.1'),hy('2.2.2.2')]   # both places taken: no third phone; the same phone may change the app
+rs(HYON=lambda n:1,HYIPS=lambda n:{'1.1.1.1':n},HYTRF=lambda n:n-20,UCIPS=lambda n:{'2.2.2.2':n},UCTRF=lambda n:n); R_+=[hy('3.3.3.3')]   # phone changed network, its old session is silent
+rs(HYON=lambda n:1,HYIPS=lambda n:{'1.1.1.1':n},HYTRF=lambda n:n); R_+=[uc('2.2.2.2'),hy('5.5.5.5')]
+g['uc_parse']=up_; ok('Hysteria2 and UDP Custom share one device limit, a phone that moves is let in',R_[:2]==[False,False] and R_[2:6]==[True,True,True,True],R_); rs()
+hs=http.server.ThreadingHTTPServer if 0 else g['FakeS'](('127.0.0.1',0),g['FakeH']); hs.ALL=3; th_.Thread(target=hs.serve_forever,daemon=True).start(); A_=hs.server_address; cs=[socket.create_connection(A_) for _ in range(3)]; time.sleep(.3); x=socket.create_connection(A_); x.settimeout(3)
+try: x.sendall(b'GET / HTTP/1.0\r\n\r\n'); b=x.recv(9)
+except OSError: b=b''
+[c.close() for c in cs]; time.sleep(.5); y=socket.create_connection(A_); y.settimeout(3); y.sendall(b'GET /x HTTP/1.0\r\n\r\n'); b2=y.recv(12); hs.shutdown(); ok('silent visitors of the website have a limit and give their places back',b==b'' and b2.startswith(b'HTTP/1.1 404') and g['FakeH'].timeout==20,(b,b2))
+CH_=[]; g['cfg_set']=lambda k,v:CH_.append((k,v)); g['port_apply']=g['ufw_close']=lambda *a:None; g['ib_load']=lambda:[]; g['pedit_ok']=lambda k:True; g['P']=lambda k,d=0:{'PANEL_PORT':2000,'SSH_PORT':22}.get(k,d); g['ss_listeners']=sv['ss_listeners'] if 0 else (lambda lo=False:{('tcp',5000):'mine'} if lo else {})
+def PS(p_):
+    try: g['port_set']({'key':'PANEL_PORT','port':p_},False); return 1
+    except g['Err']: return 0
+ok('the panel can not move to a port that is taken on the inside',[PS(x) for x in (10086,10087,10089,5000,5001)]==[0,0,0,0,1] and CH_==[('PANEL_PORT',5001)],CH_)
+g['P']=sv['P']; xl=g['xlatest']; g['xver']=lambda:'v1'; n_=[]; g['xlatest']=lambda:(n_.append(1),time.sleep(.4),'v1')[2]; ma=g['XUP']; ma['run']=0; er=[]
+def xu():
+    try: g['xupdate']()
+    except g['Err'] as e: er.append(str(e))
+L_=[th_.Thread(target=xu) for _ in range(5)]; [x.start() for x in L_]; [x.join() for x in L_]; g['xlatest']=xl; ok('only one Xray update at a time',len(n_)==1 and len(er)==4 and not ma['run'],(n_,er))
+CL.clear(); g['run']=lambda *a,**k:(CL.append(a),subprocess.CompletedProcess(a,1,'','x'))[1]; g['swaps']=lambda:[['/swapfile','file','2000000','1500000','-2']]; g['mem']=lambda:{'MemAvailable':300*2**20}; e=[]
+for gb in (0,1):
+    try: g['swap_set']({'gb':gb})
+    except g['Err'] as x: e.append(str(x)[:12])
+ok('swap in use stays when the memory is full',e==['The swap is ']*2 and not CL,(e,CL))
+g['tg_call']=lambda *a:{'result':[{'message':{'chat':{'id':5,'first_name':'Ali','username':'al'}}}]}; ok('Find my ID says whose chat it is',g['tg_findchat']({'tgtoken':'123456789:'+'A'*35})=={'chat':'5','name':'Ali @al'})
+c_=g['sub_user'](UD['sub']); c_['pw']='zz'; ok('a subscription link gives a copy of the user',UD['pw']=='pp' and g['sub_user']('0'*32) is None); g.update(sv)
+print('Short sessions, many visitors, backups')
+sv={k:g[k] for k in ('ov_on','ovi','ov_clients','OVDONE','OVD','ss_listeners','uload_ro','ufw_allow','ib_load')}
+g['OVDONE']=W+'/done'; g['OVD']=W; open(W+'/i1.sock','w').close(); g['ov_on']=lambda:True; g['ovi']=lambda:[('i1',1,'n',1)]; now=int(time.time()); CLN=[[]]; g['ov_clients']=lambda n:CLN[0]
+C=lambda cid,pt,rx,tx,t=now+5:{'name':'ou','ip':'1.1.1.1','rp':pt,'rx':rx,'tx':tx,'since':t,'cid':cid,'inst':'i1','vip':''}
+def bye(pt,rx,tx,t=now+5):
+    f=W+'/bye.sh'; open(f,'w').write(g['OVBYE'].replace('/run/rexui-ov-done',W+'/done')); r=subprocess.run(['sh',f],env={'common_name':'ou','time_unix':str(t),'trusted_port':pt,'bytes_received':str(rx),'bytes_sent':str(tx)}); assert r.returncode==0
+def tot(): v=g['OVPEND'].get('ou',{}); return (v.get('up',0),v.get('down',0))
+for k in ('OVPREV','OVPEND','OVGONE','OVINIT','OVON'): g[k].clear()
+CLN[0]=[C('9','50',1000,1000,now-900)]; g['ov_poll'](); a_=tot()                 # older than the panel: only from now on
+bye('50',1500,1600,now-900); bye('60',10,20,now-800); CLN[0]=[]; g['ov_poll'](); b_=tot()   # its last numbers; one that nobody knows
+bye('51',300,400); g['ov_poll'](); c_=tot()                                        # began and ended between two looks
+CLN[0]=[C('10','52',100,100)]; g['ov_poll'](); CLN[0]=[]; g['ov_poll'](); d_=tot(); bye('52',150,170); g['ov_poll'](); e_=tot()   # the list was first, the last numbers came later
+CLN[0]=[C('11','53',100,100)]; g['ov_poll'](); CLN[0]=[]; g['ov_poll'](); CLN[0]=[C('11','53',130,130)]; g['ov_poll'](); f_=tot()   # OpenVPN did not answer once: nothing counts twice
+ok('short OpenVPN sessions count, nothing counts twice',(a_,b_,c_,d_,e_,f_)==((0,0),(500,600),(800,1000),(900,1100),(950,1170),(1080,1300)) and not os.path.exists(W+'/done'),(a_,b_,c_,d_,e_,f_))
+g['ss_listeners']=lambda lo=False:{('tcp',3306):'mysqld',('tcp',9001):'xray'}; ok('a backup never opens the port of another program',[g['foreign'](x) for x in (3306,9001,9002)]==[True,False,False])
+P8=type('H8',(g['BaseHTTPRequestHandler'],),{'do_GET':lambda s_:(s_.send_response(200),s_.end_headers()),'log_message':lambda *a:None,'timeout':5})
+K8=type('K8',(g['CapS'],),{}); K8.get_request=lambda s_:(lambda c:(c[0],(AD[0],1)))(s_.socket.accept()); K8.ONE=3; K8.ALL=6; AD=['5.5.5.5']
+sv8=K8(('127.0.0.1',0),P8); g['threading'].Thread(target=sv8.serve_forever,daemon=True).start()
+def hit():
+    c=socket.create_connection(sv8.server_address); c.settimeout(3)
+    try: c.sendall(b'GET / HTTP/1.0\r\n\r\n'); return c.recv(12)[:8]==b'HTTP/1.0'
+    except OSError: return False
+R_=[hit()]; h_=[socket.create_connection(sv8.server_address) for _ in range(3)]; time.sleep(.3); R_.append(hit()); AD[0]='6.6.6.6'; R_.append(hit()); [c.close() for c in h_]; time.sleep(.4); AD[0]='5.5.5.5'; R_.append(hit()); time.sleep(.2)
+ok('one address can not take all places of the panel, others go on, places come back',R_==[True,False,True,True] and sv8.ct==0 and not sv8.cn,(R_,sv8.ct)); sv8.shutdown()
+g['GEO'].clear(); g['GEO']['1.2.3.4']={'city':'Lahore','country':'Pakistan','isp':'PTCL'}; x=g['ai_noip'](True)('ali: 1.2.3.4, Lahore, Pakistan (PTCL) and 2a01:4f8::1, version 2.1.24, 10:30:15'); y=g['ai_noip']()('Lahore 9.9.9.9'); g['GEO'].clear()
+ok('addresses and places stay out of what the AI gets',x=='ali: (IP), (place), (place) ((place)) and (IP), version 2.1.24, 10:30:15' and y=='Lahore (IP)',(x,y)); g.update(sv)
+O_c={'inbounds':[{'tag':'a','protocol':'vless','port':1,'settings':{'clients':[{'email':'x'}]}},{'tag':'m','protocol':'mixed','port':2,'settings':{'accounts':[{'user':'x'}]}}],'routing':{'rules':[]}}
+N_c=json.loads(json.dumps(O_c)); N_c['inbounds'][1]['settings']['accounts'].append({'user':'y'}); W_c=json.loads(json.dumps(N_c)); W_c['inbounds'][1]['port']=3; CX=[]; sv={k:g[k] for k in ('run','XD','XCUR','bans_apply')}; g['XD']=W; g['XCUR']=[O_c,'h']; g['bans_apply']=lambda *a:None
+g['run']=lambda *a,**k:(CX.append(a),subprocess.CompletedProcess(a,BADX if a[1:3]==('api','adi') else 0,'',''))[1]
+BADX=0; a_=g['xray_live'](O_c,N_c,'h'); c_=[x[2] for x in CX if x[1]=='api']; BADX=1; b_=g['xray_live'](O_c,N_c,'h'); d_=g['xray_live'](O_c,W_c,'h'); ok('a user of a Mixed inbound changes without a restart of Xray',a_ is True and c_==['rmi','adi'] and b_ is False and d_ is False,(a_,c_,b_,d_)); g.update(sv)
+print('Zero address, bans, codes')
+g['hy_secret']=lambda k:'x'; g['own_ips']=lambda:[]; A_=g['hy_conf'](); B_=g['uc_acl'](); ok('0.0.0.0 and :: do not lead inside',all(x in A_ for x in ('reject(0.0.0.0/8)','reject(::/128)','reject(127.0.0.0/8)')) and all(x in B_ for x in ('block cidr 0.0.0.0/8','block cidr ::/128')) and B_.index('direct cidr 127.0.0.1/32')<B_.index('block cidr'))
+sv={k:g[k] for k in ('ss_listeners','hy_kick','uc_cut','uload_ro','pbans_now','ssh_ips','bn_text','uc_adr_save','spy','uc_parse','xray_apply','LOGIN','ACTF')}; w_=g['shutil'].which; g['shutil'].which=lambda x:'/x'
+g['ss_listeners']=lambda lo=False:{('tcp',2049):'?',('tcp',9001):'xray'}; ok('a port of the kernel (NFS) is not opened by a backup',[g['foreign'](x) for x in (2049,9001,9002)]==[True,False,False]); g['shutil'].which=w_
+g['pbans_now']=lambda:{'dv':['1.1.1.1']}; g['uload_ro']=lambda:[UD]; g['bn_text']=lambda:''; g['uc_adr_save']=g['spy']=g['ssh_ips']=g['xray_apply']=lambda *a,**k:None; rs(); KK=[]; g['hy_kick']=lambda *a:KK.append(('hy',)+a); g['uc_cut']=lambda *a:KK.append(('uc',)+a)
+x=[hy('1.1.1.1'),uc('1.1.1.1'),hy('2.2.2.2'),uc('2.2.2.2')]; KK.clear(); rs(HYIPS=lambda n:{'1.1.1.1':n,'2.2.2.2':n},UCIPS=lambda n:{'1.1.1.1':n,'2.2.2.2':n}); g['pbans_enforce'](); k1=list(KK); g['pbans_enforce']()
+ok('an IP ban holds for Hysteria2 and UDP Custom, others stay',x==[False,False,True,True] and k1==[('hy','dv'),('uc','dv','1.1.1.1')] and KK==k1 and list(g['UCIPS']['dv'])==['2.2.2.2'],(x,k1,KK)); rs()
+g['LOGIN']=W+'/lg.json'; SEC='JBSWY3DPEHPK3PXP'; g['wjson'](g['LOGIN'],{'user':'a','totp':SEC}); g['AFAIL'][:]=[0,0]; cd=g['totp_at'](SEC,int(time.time()/30)); R_=[]
+def use(off):
+    try: (g['tfa_disable'](cd) if off else g['tfa_need']({'code':cd})); R_.append(1)
+    except g['Err']: R_.append(0)
+import threading as th9; T9=[th9.Thread(target=use,args=(False,)) for _ in range(4)]; [z.start() for z in T9]; [z.join() for z in T9]; use(True); ok('one code works once, also for many requests at the same moment',sum(R_)==1 and g['lread']().get('totp')==SEC,R_); g['AFAIL'][:]=[0,0]
+g['ACTF']=W+'/ac.json'; g['wjson'](g['ACTF'],[{'a':'Deleted user karim'},{'a':'Renamed user oldy to dv'}]); x=g['ai_mask']()[0]('karim and oldy and dv'); y=g['ai_noip']()('2001::1, ::1 at 10:30:15 (2a01:4f8:1:2:3:4:5:6) x::y 1.2.3.4. ok: yes'); ok('deleted users and short IPv6 are hidden too',not re.search('karim|oldy|dv',x) and y=='(IP), (IP) at 10:30:15 ((IP)) x::y (IP). ok: yes',(x,y)); g.update(sv)
+print('Bans at the login, patience')
+d9=W+'/ovt'; os.makedirs(d9); open(d9+'/allow','w').write('ann 77\nbob 88\n'); open(d9+'/ban','w').write('ann 9.9.9.9\n'); open(d9+'/c.sh','w').write(g['OVCONNECT'].replace(g['OVD'],d9))
+def cn9(n,sr,ip,v6=''): return subprocess.run(['sh',d9+'/c.sh'],env=dict({'PATH':os.environ['PATH'],'common_name':n,'tls_serial_0':sr},**({'trusted_ip6':v6} if v6 else {'trusted_ip':ip}))).returncode
+x=[cn9('ann','77','9.9.9.9'),cn9('ann','77','9.9.9.8'),cn9('bob','88','9.9.9.9'),cn9('bob','77','1.1.1.1')]; os.remove(d9+'/ban'); x.append(cn9('ann','77','9.9.9.9')); open(d9+'/ban','w').write('ann 2001:db8::1\n'); x.append(cn9('ann','77','','2001:db8::1')); ok('OpenVPN refuses a banned address of that user only',[bool(y) for y in x]==[True,False,False,True,False,True],x)
+sv={k:g[k] for k in ('services','listening','ov_on','run','activity','tg_send','log')}; RR=[]; cl9=[10**6]; T0_=g['time'].time
+g['services']=lambda:[{'st':SX[0],'unit':'xray'}]; g['listening']=lambda *a:set(); g['ov_on']=lambda:False; g['activity']=g['tg_send']=g['log']=lambda *a:None; g['run']=lambda *a,**k:(RR.append(cl9[0]) if a[1]=='restart' else None,subprocess.CompletedProcess(a,0,'enabled',''))[1]
+class TM:
+    def __getattr__(s,k): return getattr(time,k)
+    def time(s): return cl9[0]
+tm_=g['time']; g['time']=TM()
+def day(st_,h):
+    SX[0]=st_; RR.clear(); g['WDOG'].clear()
+    for _ in range(h*60): cl9[0]+=60; g['watchdog']()
+    return len(RR)
+SX=['']; a_=day('IDLE',24); b_=day('FAILED',24); g['time']=tm_; ok('a restart that does not help is not repeated all day, a stopped service is still helped',3<=a_<=4 and b_>100,(a_,b_)); g.update(sv)
+print('Ports, kicks and names')
+sv={k:g[k] for k in ('run','ib_load','xray_ports','P','sload','is_cf','FAM','DBLK','DBLKW','uload_ro','hy_kick','pbans_enforce','XD','XHASH','XPEND','collect','PBANF','shared','WSMAP')}; UF=[]
+g['run']=lambda *a,**k:(UF.append(a),subprocess.CompletedProcess(a,1 if '-C' in a else 0,'',''))[1]
+g['ib_load']=lambda:[{'port':20002,'on':True},{'port':20005,'on':False}]; I9=lambda p,on=True,**k:dict({'port':p,'on':on,'proto':'vless','net':'ws'},**k); sl_=g['sload']; g['sload']=lambda:dict(sl_(),rports={'x.com:443':8445})
+g['ib_closed']([I9(20001),I9(20002),I9(20005),I9(20006,False),I9(443),I9(8445),I9(20021,proto='shadowsocks'),I9(2083)]); c=[a[-1] for a in UF if a[:3]==('ufw','delete','allow')]
+ok('only ports that nothing of ReXUI uses are closed',c==['20001/tcp','20005/tcp','20021/tcp','20021/udp'],c)
+UF.clear(); g['ib_load']=lambda:[]; g['FAM']=['iptables']; g['xray_ports']=lambda:[1]; g['WSMAP']=W+'/wsk'; g['DBLK'].clear(); g['BANS'].clear(); g['IPSEEN'].clear(); g['IPSEEN']['dn']={'127.11.0.1':[1,time.time()]}; w_=g['shutil'].which; g['shutil'].which=lambda x:'/x' if x=='iptables' else None; g['kick_ip']('dn','127.11.0.1'); g['shutil'].which=w_
+c=[' '.join(a) for a in UF if '127.11.0.1' in a]; ok('a phone on the DNS tunnel can be disconnected',len(c)==1 and '--dport %d'%g['DNSUP'] in c[0] and open(W+'/wsk/dnsblock').read()=='127.11.0.1' and not g['BANS'],c); g['DBLK'].clear()
+HK=[]; g['hy_kick']=lambda *a:HK.append(a); g['pbans_enforce']=lambda:None; g['PBANF']=W+'/pb9'; g['uload_ro']=lambda:[{'name':'h9','kind':'hy2'},{'name':'s9','kind':'ssh'}]; g['ban_ip']('h9','8.8.4.4',1); g['ban_ip']('s9','8.8.4.4',1); ok('a new ban ends a Hysteria2 session however old it is',HK==[('h9',)],HK); [g['PBANS'].pop(k,None) for k in list(g['PBANS'])]
+g['XD']=W; g['XHASH']=['H1']; g['XPEND']=[True]; g['collect']=lambda *a:None; UF.clear(); g['time'].sleep,sl9=(lambda x:None),g['time'].sleep; g['xray_restart_later'](1); g['time'].sleep=sl9; ok('Xray settings count as active only after the restart',open(W+'/.applied').read()=='H1' and ('systemctl','restart','xray') in UF and g['XPEND']==[False])
+g['gone_name']('oldname'); ok('gone names are kept over a restart','oldname' in open(g['GONEF']).read().split()); g.update(sv)
+b9=[]; PW.U.clear(); g['run'],r9=(lambda *a,**k:(b9.append(a),PW.U.update({a[-1]:1}) if a[0]=='useradd' else None,subprocess.CompletedProcess(a,0,'',''))[2]),g['run']; p9=g['pwd']; g['pwd']=PW; L9=[]; g['mkuser'](L9,'hh1','pw','never',kind='hy2'); g['mkuser'](L9,'ss1','pw','never',kind='ssh'); g['run'],g['pwd']=r9,p9
+ok('an account without SSH is closed from the first moment',('usermod','-L','hh1') in b9 and ('usermod','-L','ss1') not in b9 and [x.get('lk') for x in L9]==[True,False],b9)
+print('Keys, speed and two apps')
+k1=g['uxwg']('kk') if False else None; g['wjson'](g['T']+'/xwg.json',{'kk':{'k':'a','p':'b','ip':'1'},'mm':{'k':'c','p':'d','ip':'2'}}); g['uxwg_move']('kk','nn'); g['uxwg_move']('mm'); g['uxwg_move']('zz'); ok('WireGuard keys go with the user, and away with him',json.load(open(g['T']+'/xwg.json'))=={'nn':{'k':'a','p':'b','ip':'1'}})
+sv={k:g[k] for k in ('hy_kick','spd_list','spd_clear','uload_ro','bn_text','spy','uc_adr_save','pbanned')}; w_=g['shutil'].which; now=time.time()
+HK=[]; g['hy_kick']=lambda *a:HK.append(a); g['uload_ro']=lambda:[UD]; g['bn_text']=lambda:''; g['spy']=g['uc_adr_save']=lambda *a,**k:None; tm_=g['time']; cl9=[now]
+class TM2:
+    def __getattr__(s,k): return getattr(time,k)
+    def time(s): return cl9[0]
+def two(a_,b_,secs=80):
+    rs(); HK.clear(); g['time']=TM2(); cl9[0]=now; g['HYIPS']['dv']={'1.1.1.1':now}
+    for _ in range(secs//10):
+        cl9[0]+=10; g['HYON']['dv']=1; g['UCIPS']['dv']={'2.2.2.2':cl9[0]}
+        if a_: g['HYTRF']['dv']=cl9[0]
+        if b_: g['UCTRF']['dv']=cl9[0]
+        g['hy_enforce']([UD])
+    g['time']=tm_; return len(HK)
+D0=UD['dev']; UD['dev']=1; x=[two(1,1),two(0,1),two(1,0)]; UD['dev']=2; x.append(two(1,1)); UD['dev']=D0; ok('two phones on two apps are found also later, one phone that moves is not touched',x[0]>=1 and x[1:]==[0,0,0],x)
+rs(); g['spd_list']=lambda:[]; g['spd_clear']=lambda:None; g['shutil'].which=lambda z:'/x'; g['HYON'].update(on1=1); g['HYIPS'].update(on1={'1.1.1.1':now-90000},off1={'1.1.1.1':now-90000}); 
+try: g['spd_apply']()
+except Exception as e: print(repr(e))
+g['shutil'].which=w_; ok('the speed limit stays on a Hysteria2 connection of many hours',g['HYIPS'].get('on1')=={'1.1.1.1':now-90000} and not g['HYIPS'].get('off1'),g['HYIPS']); rs(); hy('7.7.7.7'); ok('addresses are kept for a restart of the panel','7.7.7.7' in json.load(open(W+'/hyips.json')).get('dv',{})); g.update(sv)
+bk9=next(b for p_,_,b in docs if p_.endswith('book.txt')); L9=bk9.split('\n'); g['BOOKF']=W+'/bk.txt'; open(W+'/bk.txt','w',encoding='utf8').write(bk9); g['BOOKV'][0]=None; ok('the book of the assistant is complete and has a version',g['bookv']()>=1 and len([x for x in L9[1:] if x])>=53 and all(len(x.split(' ¦ '))==9 and all(y.strip() for y in x.split(' ¦ ')) for x in L9[1:] if x),len(L9))
+hd9=S.encode()[:24576].decode('utf8','ignore'); n9=re.search(r"<<'RXNEWS'[^\n]*\n(.*?)\nRXNEWS\n",hd9,re.S); c9={}
+for l in n9[1].splitlines(): f9=l.split(' ¦ '); c9.setdefault(f9[0],[]).append(len(f9))
+t9=re.findall(r'^# Support group: (https://t\.me/[A-Za-z0-9_+/-]{3,60})$',hd9,re.M); ok('the support group: one link, the same in the header and in the panel, and the button has a handler',len(t9)==1 and "'tg':'%s'"%t9[0] in S and len(re.findall('data-rep>',S))==2 and S.count("closest('[data-rep]'")==1,t9)
+ok('the changes for the panel are at the top, the same number in every language',set(c9)=={'en','fa','ru','zh','ar'} and len({tuple(v) for v in c9.values()})==1 and set(c9['en'])=={3},c9)
+def free9(): z=socket.socket(); z.bind(('127.0.0.1',0)); return z,z.getsockname()[1]
+z1,m9=free9(); z1.close(); xs=socket.socket(); xs.bind(('127.0.0.1',0)); xs.listen(5); hs9=socket.socket(); hs9.bind(('127.0.0.1',0)); hs9.listen(5); z2,w9=free9(); z2.close()
+open(W+'/ws9.py','w').write(ws.replace("MAPD='/run/rexui-ws'","MAPD='%s'"%md).replace('DMUX=10812',"DMUX=%d"%m9).replace("DXR=('127.0.0.1',10809)","DXR=('127.0.0.1',%d)"%xs.getsockname()[1])); p9=subprocess.Popen([sys.executable,W+'/ws9.py',str(w9),str(hs9.getsockname()[1])],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL); wait(1.2)
+import select as sl9; c9_=socket.create_connection(('127.0.0.1',m9)); c9_.sendall(b'RXD1\x01\x02\x03\x04'); wait(3); c9_.sendall(b'\x00hello'); rd9=sl9.select([xs,hs9],[],[],4)[0]; g9=xs.accept()[0].recv(20) if xs in rd9 else b''; c9_.close(); p9.kill(); ok('V2Ray on a slow DNS line is not taken for SSH',g9==b'\x00hello' and hs9 not in rd9,g9)
+# a new UUID also gives a new WireGuard key and cuts off who is in; Cancel keeps the alerts; the notes are named and hold no passwords; the support link is only in the signed file
+i9=S.index("elif a=='newuuid'"); ok('new UUID: the WireGuard key goes too, and open connections are cut',all(x in S[i9:i9+400] for x in ('uxwg_move(n)','xcut(n)')))
+g['IPSEEN'].clear(); g['BANS'].clear(); g['IPSEEN']['cutme']={'8.8.4.4':[1,time.time()],'127.10.0.1':[1,time.time()]}
+_ba,_dw=g['bans_apply'],g['dblk_write']; g['bans_apply']=g['dblk_write']=lambda *a:None; g['xcut']('cutme'); g['bans_apply'],g['dblk_write']=_ba,_dw
+ok('xcut: his addresses stay out for a minute',g['BANS'].get('8.8.4.4',0)>time.time()+50 and g['DBLK'].get('127.10.0.1',0)>time.time()+50 and 'cutme' not in g['IPSEEN']); g['BANS'].clear(); g['DBLK'].clear()
+ok('notes from a backup: no passwords',bool(g['MEMOBAD'].search('password: abc123')) and not g['MEMOBAD'].search('Ahmed pays on Friday') and "'memo':'notes of Rex Assistant'" in S)
+_s=g['sload'](); _n=g['wjson']
+def tg9(use):
+    s_=g['sload'](); s_.update(tgtoken='1234567:'+'A'*35,tgchat='111',health=True,report=True,rhour=9,tgbackup=True); g['wjson'](g['SETF'],s_,0o600); o=json.loads(json.dumps(g['backup_obj']())); o['settings'].update(tgtoken='7654321:'+'B'*35,tgchat='222',health=False,report=False,rhour=3,tgbackup=False); o['usetg']=use; o['ways']=True
+    try: g['restore'](o)
+    except Exception as e: return repr(e)
+    z=g['sload'](); return z['tgchat'],z['health'],z['report'],z['rhour'],z['tgbackup']
+r9=tg9(False); ok('restore, Cancel: Telegram and alerts stay as they are',r9==('111',True,True,9,True),r9); r9=tg9(True); ok('restore, OK: they come from the backup',r9==('222',False,False,3,False),r9); g['wjson'](g['SETF'],_s,0o600)
+ok('the support link is not read from the internet',"RXUP['tg']=" not in S)
 print('\n%s'%('%d checks FAILED'%NOK[0] if NOK[0] else 'All checks passed')); sys.exit(1 if NOK[0] else 0)

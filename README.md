@@ -18,6 +18,7 @@
 <p align="center">
 <a href="https://github.com/chaliraza777/ReXUI"><img src="https://img.shields.io/badge/ReXUI%20Panel-server%20panel-16a34a?style=for-the-badge&logo=linux&logoColor=white" alt="ReXUI Panel"></a>
 <a href="https://github.com/chaliraza777/ReXUI-App"><img src="https://img.shields.io/badge/ReXUI%20App-manage%20panels-1677ff?style=for-the-badge&logo=android&logoColor=white" alt="ReXUI App"></a>
+<a href="https://github.com/chaliraza777/ReXVPN"><img src="https://img.shields.io/badge/ReX%20VPN-Android%20VPN%20app-0284c7?style=for-the-badge&logo=android&logoColor=white" alt="ReX VPN"></a>
 </p>
 
 ---
@@ -83,9 +84,10 @@ At the end it prints the **panel link, login and the ports to open**. Save them.
 <p align="center">
 <a href="https://github.com/chaliraza777/ReXUI"><img src="https://img.shields.io/badge/ReXUI%20Panel-server%20panel-16a34a?style=for-the-badge&logo=linux&logoColor=white" alt="ReXUI Panel"></a>
 <a href="https://github.com/chaliraza777/ReXUI-App"><img src="https://img.shields.io/badge/ReXUI%20App-manage%20panels-1677ff?style=for-the-badge&logo=android&logoColor=white" alt="ReXUI App"></a>
+<a href="https://github.com/chaliraza777/ReXVPN"><img src="https://img.shields.io/badge/ReX%20VPN-Android%20VPN%20app-0284c7?style=for-the-badge&logo=android&logoColor=white" alt="ReX VPN"></a>
 </p>
 
-<p align="center"><b>ReXUI Panel</b>: one-file VPS panel for SSH, V2Ray, OpenVPN, UDP, WireGuard and DNS tunnels.<br><b>ReXUI App</b>: all your ReXUI servers in one Android app (users, online, alerts, backups).</p>
+<p align="center"><b>ReXUI Panel</b>: one-file VPS panel for SSH, V2Ray, OpenVPN, UDP, WireGuard and DNS tunnels.<br><b>ReXUI App</b>: all your ReXUI servers in one Android app (users, online, alerts, backups).<br><b>ReX VPN</b>: the VPN app for Android phones that connects to your server.</p>
 
 ---
 
@@ -123,14 +125,17 @@ Security is part of ReXUI from the first install:
 
 ## 🆕 What's new
 
-- 👻 **Rex Assistant does more:** it adds up numbers, writes a ready message for a customer, remembers what you tell it, reads the logs for you, and asks before it changes something. Free, no key needed
-- **Look at the server:** what fills the disk, who logged in as root, which ports are open. It tells you about a new login account, root key, service or scheduled job
-- **A complete restore:** users, inbounds, ports, keys, certificate and every setting move to the new server. Point your domain to its IP and the links of your users stay the same
-- **Links of the users have their own port, 2096:** the port of the panel can change, the links do not. If 2096 is closed from outside, the panel says so
-- **Your own AI keys** (optional): Gemini, NVIDIA, Groq, OpenRouter, OpenAI, Claude, DeepSeek, Grok. The best one answers each question, and the names of your users are hidden from it
-- **Lighter:** the panel needs about a third less memory
+- **Steadier connections:** adding, switching off or deleting a user does not touch anybody else, also with a Mixed inbound
+- **Your server stays closed from inside:** users of every protocol get the internet, not your databases, Docker or the panel's own services
+- **Limits that hold:** calls and games of SSH users count for the data limit, the speed limit of Hysteria2 stays on, one device limit for Hysteria2 and UDP Custom together
+- **DNS tunnels** work with the ufw firewall on, and V2Ray over DNS connects on slow lines too
+- **A careful restore:** it tells you what a backup would change, and puts everything back when something goes wrong
+- 👻 **Rex Assistant has a handbook:** 53 pages about protocols, inbounds, DNS and certificates in five languages, no AI key needed
+- **What's new in the panel:** the important changes before and after an update, and **Report a problem** opens our Telegram group
 
 All changes and fixes: [latest release](https://github.com/chaliraza777/ReXUI/releases/latest)
+
+💬 Questions and problems: [Telegram support group](https://t.me/ReXUI_Support)
 
 ---
 

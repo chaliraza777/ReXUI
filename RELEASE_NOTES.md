@@ -1,66 +1,69 @@
-### ReXUI v2.1.23
+### ReXUI v2.1.24
 
-**👻 Rex Assistant knows your VPS now**
-- Ask about the server itself: system, CPU, company, load, waiting system updates, and if the VPS company gives you less CPU than it should
-- What fills the disk, which ports are open and which programs opened them, which programs run
-- Who logged in to the server itself, and how many wrong passwords came
-- Why a service stopped, in simple words, and what happened at a time: "why was the server slow at 2 am"
-- It tells you when something new is on the server: a login account, a root key, a scheduled job or an open port
-- How long the data of a user lasts, and whose data ends soon
-- Ready messages for your customers in 7 languages, to copy or for WhatsApp. No password and no link in them
-- It feels like a chat now: older questions and answers stay above
-- It shows how to install the waiting system updates, with the command to copy
-- It remembers the last 10 questions, and answers in the language of the question
-- Notes: "remember that ahmed owes 20". They stay on your server and no AI sees them
+**🛡️ Safer**
+- SSH users stay out of the programs inside your server also when the ufw firewall is on. If you use ufw, please update soon
+- OpenVPN and WireGuard users can not open databases, Docker and similar services on your server. Websites, the panel and everything else work as before
+- Restore shows you every inbound that opens a way for everybody without a login, and where it leads. If you do not know it, it comes back switched off
+- SSH WS TLS: the panel sees the real address of the phone, so the device limit, the online map and the block against password guessing work there too
+- The assistant also tells you about new UDP ports, monthly jobs and changed services on the server
+- Server check says when a firewall rule of the speed limit or SlowDNS could not be set
+- User names like "test" are hidden from the AI in more places
+- The Reality site of a user is checked when a backup is restored
+- New installation: a server where only SSH keys were allowed keeps that for root
+- The installation goes on when the UDPGW download fails
+- Turning on 2FA asks for your password
+- Hysteria2 and UDP Custom users can not reach the inside of the server through 0.0.0.0. If you use one of them, please update soon
+- An IP ban of a user holds for Hysteria2 and UDP Custom too, also for a connection that is open for a long time
+- When you delete, switch off or move an inbound, its old port is closed in the ufw firewall
+- A 2FA code works only once, also for requests at the same moment
+- SSH, V2Ray, Hysteria2 and UDP Custom users can not open databases and the like on the public address of the server
+- Two saves at the same moment can not break the settings any more, and only one Xray update runs at a time
+- The panel can not be moved to a port that is taken inside the server
+- Slow visitors can not hold up the panel, the links or the fake website
+- With "hide names" on, addresses and places stay out of what the AI gets
+- "Find my ID" for Telegram shows whose chat it found and asks first
+- A new UUID also makes a new key for the WireGuard inbounds and disconnects who is in with the old config
+- When you keep your own Telegram settings in a restore, the alerts, the daily report and the backup to Telegram stay as they are too
+- Restore asks before it adds notes to Rex Assistant, and leaves out notes with passwords
+- DNS tunnels work when the ufw firewall is on
+- V2Ray over the DNS tunnel also connects on a slow DNS line
 
-**🔗 Subscription links with their own port**
-- The links of users use port 2096 now. The panel port can change and the links stay the same, also after a backup and a new installation
-- The old links go on working, nobody has to do anything. Only give new users the new link
-- Only the page of a user opens on this port, never the panel
-- Is the port closed in the firewall of your VPS company? The installer and an alert at the top of the panel say so, and the links use the panel port until it is open
-- Another port, or the panel port again: Settings, Ports
+**👤 Users and limits**
+- With a Mixed (SOCKS / HTTP) inbound, adding, disabling or deleting a user no longer cuts off all V2Ray users for a moment
+- If one port of V2Ray does not open, the panel no longer restarts Xray every 10 minutes and cuts everybody off
+- A phone on the DNS tunnel can be disconnected from the panel
+- If the panel stops right after a change, V2Ray still gets the new settings at the next start
+- A banned address is refused by OpenVPN at the login already
+- UDP of SSH users (calls, games, video over UDPGW) now counts for their data limit
+- The data limit ends the connection sooner on fast lines, and a usage reset really starts at zero
+- A new password closes the connections that were made with the old one, and a disabled user stays locked
+- If V2Ray does not accept a change, the panel tells you, and ended users are cut off anyway
+- One address can not take all places for SSH logins
+- Disconnecting one UDP Custom user no longer disconnects the others after a panel restart
+- Apps show the exact end of an account
+- A mistake while adding or editing a user changes nothing, and a deleted or disabled user can not stay behind on the server
+- A usage reset also clears what Xray and the other services still hold
+- Hysteria2 and UDP Custom share one device limit
+- The speed limit of a Hysteria2 user stays on also after many hours, and after a restart of the panel
+- A new user with the name of a deleted one never gets his old WireGuard keys
+- Short OpenVPN sessions count for the data limit too
+- IP bans follow a user who gets a new name, and end when he is deleted
+- The port of the subscription links is checked every day. If it was closed later, the links use the panel port until it is open again
 
-**⚡ Performance modes**
-- One download is up to 4 times as fast for a user far away, also in the Low ping mode, and the ping stays the same
-- SSH on port 443: less data waits between the programs of the server, so a game or a page waits less behind a download
-- Low ping: less traffic is lost on lines above 100 Mbps
-- Under each mode you see what it does, its speed and its load
-- See how many users your server can carry, worked out from its own CPU and traffic
+**💾 Backups**
+- A restore opens the firewall only for ReXUI's own ports, and names more of what it changes
+- A failed restore puts the Telegram settings back too, and addresses in the links are checked
+- When the daily backup can not be sent to Telegram, the panel tries three more times and tells you if it still did not work
+- If the inbounds file and its copy are both damaged, the inbounds come back from the daily backup
+- A failed restore leaves no new users behind, and a disabled user stays disabled in a CSV import
+- The copy from before a restore is in the restore list of the terminal menu, and is deleted after a week
 
-**🔑 Your own AI**
-- User names are hidden from the AI: it sees User1, User2. You still see the real names. There is a switch for it
-- A slow AI goes to the back, a quick one answers first
-- New company in the list: Grok (xAI)
-- A clear warning about what free AI services may keep
+**🆕 Updates**
+- After an update the panel shows the most important changes: how it was before, and how it is now. From this version on you see them before you press Update too
+- Report a problem: a button in the menu copies a short report (versions and stopped services, no names, addresses or passwords) and opens our Telegram group
+- The installer says what its last step does, and a download that stands still gives up instead of waiting for ever
 
-**💾 Backup and restore**
-- A backup holds the whole server now: users, inbounds, settings, ports, keys, 443 mode and the certificate
-- DNS tunnel domains, the CDN domain and DuckDNS stay as they are on the server, a restore does not touch them
-- New server or new installation? The restore asks if it takes the place of the old one. Say yes and the links of your users stay the same
-- A certificate from a backup renews itself as soon as the domain points to the new server
-- Without a certificate the links stay the same too, only the IP is new
-- ECH and VLESS Encryption keys stay the same, and the firewall is opened for the restored inbounds
-- After the restore the panel tells you what is left to do, like pointing the domain to the new IP
-- The question before a restore shows the true number of inbounds, and what else changes
-- Users who are not in the backup keep their inbounds
-- When a part does not work, the panel and the menu say so
-- One broken inbound in a backup does not stop the others
-- WireGuard keys and addresses from a backup are checked
+**👻 Rex Assistant**
+- He has a handbook now: 53 pages about protocols, inbounds, DNS, certificates and more, in English, Persian, Russian, Chinese and Arabic. No AI key is needed
 
-**🔒 Safer**
-- SSH users can not open ports on the server
-- When the SSH rule for users or a firewall rule can not be set, it is tried again and Server check shows it
-- More private networks are closed for VPN users
-
-**🛠️ Better**
-- The panel needs about a third less memory and processor time when pages are opened
-- "Set for port 443" is there for every inbound that can use port 443
-- The user card shows 5 configs, the rest opens with one tap
-- "This month" on the overview is not cut any more
-- Buttons can not be pressed twice by mistake
-- Arabic and Persian: the text of cards, tables and lists starts on the right side
-- All new texts in 5 languages
-
-Your users do not need to change anything: their links, passwords and ports go on working.
-
-**Update:** panel → update banner → *Update now*, or on the server: `menu → 1 (Update) → 1`. Services restart, so connections can drop for a moment.
+Users, links and settings stay as they are

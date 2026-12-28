@@ -59,6 +59,10 @@ b=bk('ali1'); b['users'][0].update(fdays=10**12); g['restore'](b); u=g['uload'](
 b=bk('ali1'); b['users'][0].update(fdays=30); g['restore'](b); u=g['uload']()[0]; ok('a real first-use expiry stays',u['fdays']==30 and u['en'] is not False,u)
 b=bk('ali1'); b['users'][0].update(kind='v2ray',cdn='1.2.3.4:443?security=none@evil.com',host='evil.com/x',sni='ok.example.com',note='n'*9000,ibs=['i'*9000,'i1',{'a':1}]); g['restore'](b); u=g['uload']()[0]; ok('bad addresses of a user do not come in, long texts are cut',not u.get('cdn') and u['host']=='' and u['sni']=='ok.example.com' and len(u['note'])==500 and u['ibs']==['i'*40,'i1'],u)
 b=bk('ali1'); b['users'][0].update(kind='v2ray',cdn='cdn.good.com'); calls.clear(); g['restore'](b); u=g['uload']()[0]; c=[x[0] for x in calls if x[0][0]=='usermod']; ok('a good CDN address stays, a user without SSH is never opened for it',u['cdn']=='cdn.good.com' and not any(x[1]=='-U' for x in c),c)
+b=bk('hal1'); b['users'][0].update(kind='ssh',pw='New-pass1'); g['restore'](b); ok('after a restore no half mark is left',not os.path.exists(g['RSHALF'])); us=g['uload']()
+for x in us: x['lk']=False
+g['usave'](us); open(g['RSHALF'],'w').write('1'); calls.clear(); g['rs_heal'](); c=[x for x in calls if x[0][0]=='chpasswd']; u=next(x for x in g['uload']() if x['name']=='hal1'); ok('a restore that was cut off: Linux gets the password of the list, enforce opens the account',u['lk'] and any('hal1:New-pass1\n'==x[1] for x in c) and not os.path.exists(g['RSHALF']),(u['lk'],c))
+calls.clear(); g['rs_heal'](); ok('without the mark nothing is touched',not calls)
 s_=g['sload'](); s_.update(tgtoken='',tgchat='',tgbkpass=''); g['wjson'](g['SETF'],s_); b=bk('ali1'); b['settings']=dict(g['sload'](),tgtoken='123456789:'+'B'*35,tgchat='999',tgbkpass='longenough1'); real_e=g['enforce']; N9=[0]
 def boom(*a):
     N9[0]+=1
@@ -80,18 +84,31 @@ REC=('dns_ns','slip_ns','vay_ns','cdn_dom','cdn_addr','ddns_dom','ddns_tok'); g[
 b=dict(bk('ali1'),settings=dict(allk),srv=srv); c=g['restore'](dict(b,check=1)); ok('restore names what is different',any('27513' in x for x in c['srv']) and any('vpn.example.com' in x for x in c['srv']) and not PA,c)
 r=g['restore'](json.loads(json.dumps(b))); n=g['sload'](); miss=[k for k in allk if n[k]!=allk[k] and k not in ('tgtoken','tgchat','tgbkpass','pfix','m2116')+REC]; ok('every setting comes back',not miss and not r['part'],(miss,r))
 ok('DNS and CDN records stay as they are here',[n[k] for k in REC]==['t.here.com','','','cdn.here.com','7.7.7.7','here',''],[n[k] for k in REC]); b7=json.loads(json.dumps(b)); b7['settings']=dict(g['sload'](),xauto=not g['sload']()['xauto'],rbday=3,jlen='7-9',tgib=not g['sload']()['tgib']); ok('a restore names every setting that it changes',set(g['restore'](dict(b7,check=1))['sets'])=={'automatic Xray update','scheduled reboot','app settings','Telegram'},g['restore'](dict(b7,check=1))['sets']); ok('and are not named',not any('DNS' in x or 'CDN' in x for x in c['sets'] if x!='DNS servers'),c['sets'])
-ok('without a yes the ports and the certificate stay',g['P']('PANEL_PORT',0)==34591 and g['certinfo']()['src']=='self-signed' and not r['pnew'],r)
+ok('without a yes the ports and the certificate stay',g['P']('PANEL_PORT',0)==34591 and g['certinfo']()['src']=='self-signed' and not g['sub_olds'](),r)
 g['socket'].gethostbyname=lambda d:'9.9.9.9'; PA.clear(); r=g['restore'](dict(json.loads(json.dumps(b)),take=True)); ci=g['certinfo']()
-ok('with a yes: panel port and other ports',g['P']('PANEL_PORT',0)==27513 and g['P']('WS_PORT',0)==8881 and g['P']('SSL_PORT',0)==444 and r['pnew']==27513 and len(PA)==1,r)
+ok('with a yes: the other ports come, the panel keeps its own',g['P']('PANEL_PORT',0)==34591 and g['P']('WS_PORT',0)==8881 and g['P']('SSL_PORT',0)==444 and len(PA)==1,r); ok('links of users with the old panel port go on working there',g['sub_olds']()==[27513] and 27513 in g['SUBOL'] and g['E']['SUB_OLD']=='27513',(g['sub_olds'](),list(g['SUBOL'])))
 ok('with a yes: the certificate, renewed later',ci['domain']=='vpn.example.com' and ci['src']=='restored' and 80<ci['days']<91,ci); ok('and says where the domain must point',any('vpn.example.com' in x and '5.5.5.5' in x for x in r['tell']),r)
 ok('also when it takes the place',g['sload']()['cdn_dom']=='cdn.here.com' and g['sload']()['ddns_dom']=='here')
 g['usave']([]); g['restore'](json.loads(json.dumps(b))); ok('a deleted user comes back, the records stay',[x['name'] for x in g['uload']()]==['ali1'] and g['sload']()['dns_ns']=='t.here.com')
-u=g['uload']()[0]; ok('the link of the user is the old one',g['sub_url'](u)=='https://vpn.example.com:27513/sub/'+u['sub'],g['sub_url'](u))
+u=g['uload']()[0]; ok('a link has the domain and the port of this server',g['sub_url'](u)=='https://vpn.example.com:34591/sub/'+u['sub'],g['sub_url'](u))
 ok('nothing is asked for the same server',g['restore'](dict(json.loads(json.dumps(b)),check=1))['srv']==[],g['restore'](dict(b,check=1))['srv'])
-o_=g['backup_obj'](); ok('the backup holds ports and certificate',o_['srv']['ports']['PANEL_PORT']==27513 and 'PRIVATE KEY' in o_['srv']['cert']['key'])
+o_=g['backup_obj'](); ok('the backup holds ports and certificate',o_['srv']['ports']['PANEL_PORT']==34591 and o_['srv']['subold']==[27513] and 'PRIVATE KEY' in o_['srv']['cert']['key'])
 b2=json.loads(json.dumps(b)); b2['settings']['addr']='9.9.9.9'; g['restore'](b2); ok('the IP of the old server is not used here',g['sload']()['addr']=='',g['sload']()['addr'])
 b2['srv']={'ip':[],'ports':{'PANEL_PORT':22,'WS_PORT':True,'SSL_PORT':-4},'hop':'9-1','cert':{'crt':'BEGIN CERTIFICATE','key':'PRIVATE KEY','name':'a\nSOURCE=x'}}; r=g['restore'](dict(b2,take=True))
-ok('a broken port or certificate is refused, the users are there',r['users']==1 and g['P']('PANEL_PORT',0)==27513 and 'certificate' in r['part'] and g['certinfo']()['domain']=='vpn.example.com' and any('SSH' in x for x in r['tell']),r)
+ok('a broken port or certificate is refused, the users are there',r['users']==1 and g['P']('PANEL_PORT',0)==34591 and g['P']('WS_PORT',0)==8881 and g['certinfo']()['domain']=='vpn.example.com' and g['sub_olds']()==[27513],r)
+sh('openssl','req','-new','-x509','-days','90','-nodes','-subj','/CN=new.example.org','-out',W+'/c2.pem','-keyout',W+'/k2.pem'); b8=json.loads(json.dumps(b)); b8['srv']['cert']={'crt':open(W+'/c2.pem').read(),'key':open(W+'/k2.pem').read(),'src':'domain','name':'new.example.org'}; b8['srv']['ports']={'PANEL_PORT':34591}
+c=g['restore'](dict(json.loads(json.dumps(b8)),check=1)); r=g['restore'](dict(json.loads(json.dumps(b8)),take=True)); ok('another domain in the backup: the panel stays on the domain it has, and it is said',g['certinfo']()['domain']=='vpn.example.com' and c['dom']==['new.example.org','vpn.example.com'] and r['dom']=='new.example.org' and not any('certificate' in x for x in c['srv']),(c['dom'],r['dom'],c['srv']))
+g['sub_old_set']([]); ok('and the old port is closed again',not g['SUBOL'] and not g['sub_olds']()); g['sub_old_set']([27513]); r=g['port_set']({'key':'WS_PORT','port':27513},False); ok('a service may take an old link port',g['P']('WS_PORT',0)==27513 and not g['sub_olds']() and not g['SUBOL'],r); g['port_set']({'key':'WS_PORT','port':8881},False)
+import socket as so9
+q9=so9.socket(); q9.bind(('0.0.0.0',27514)); q9.listen(1); b9=g['sub_old_set']([27514]); q9.close(); r=g['port_set']({'key':'WS_PORT','port':27514},False); ok('also one that was not open at that moment: it does not come back',b9==[27514] and not g['sub_olds']() and g['E']['SUB_OLD']=='',(b9,g['E'].get('SUB_OLD')))
+g['cfg_set']('SUB_OLD','27514_27515'); ok('a port that a service has now is never an old link port',g['sub_olds']()==[27515],g['sub_olds']()); g['sub_old_set']([]); g['port_set']({'key':'WS_PORT','port':8881},False)
+g['sub_old_set']([27516]); L9=g['ib_load'](); y9=dict(id='iold9',name='x',proto='vless',net='tcp',sec='none',b='',port=27516,on=False); g['ib_save'](L9+[y9]); g['sub_old_listen']()
+ok('an inbound that is off leaves the port to the old links, and may still be turned on',27516 in g['SUBOL'] and 27516 not in g['ib_hports'](),g['SUBOL']); g['ib_save'](L9+[dict(y9,on=True)]); g['sub_old_listen']()
+ok('an inbound has the port of old links: the links give way',27516 not in g['SUBOL'] and 27516 not in g['ib_hports'](),g['SUBOL'])
+g['ib_save'](L9); g['sub_old_listen'](); ok('the inbound is gone: the old links are back',27516 in g['SUBOL'] and g['ib_hports']().get(27516)=='old subscription links',g['SUBOL']); g['sub_old_set']([])
+q9=so9.socket(); q9.setsockopt(so9.SOL_SOCKET,so9.SO_REUSEADDR,1); q9.bind(('0.0.0.0',27518)); q9.listen(1); sl9=g['ss_listeners']; g['ss_listeners']=lambda *a:{('tcp',27518):'nginx'}; g['sub_old_set']([27518]); q9.close(); g['sub_old_listen'](True); a9=27518 in g['SUBOL']; g['sub_old_listen'](); b9=27518 in g['SUBOL']; g['sub_old_set']([])
+ok('the port of another program is not taken while that one restarts, only at a new start or change',not a9 and b9,(a9,b9))
+q9=so9.socket(); q9.setsockopt(so9.SOL_SOCKET,so9.SO_REUSEADDR,1); q9.bind(('0.0.0.0',27519)); q9.listen(1); g['ss_listeners']=lambda *a:{('tcp',27519):'xray'}; g['sub_old_set']([27519]); q9.close(); g['sub_old_listen'](True); ok('a port that Xray lets go of is taken again',27519 in g['SUBOL']); g['sub_old_set']([]); g['ss_listeners']=sl9
 for x in (None,5,[],'x',{'ports':[],'cert':'x'},{'ports':None,'cert':{'crt':5,'key':[]}}): r=g['restore'](dict(b2,srv=x,take=True)); ok('odd server part %r'%(x,),r['users']==1 and not r['part'],r)
 for k in list(allk):
     for v in (None,[],{},'\n;x',-1,1e99):
@@ -517,7 +534,7 @@ HK=[]; g['hy_kick']=lambda *a:HK.append(a); g['pbans_enforce']=lambda:None; g['P
 g['XD']=W; g['XHASH']=['H1']; g['XPEND']=[True]; g['collect']=lambda *a:None; UF.clear(); g['time'].sleep,sl9=(lambda x:None),g['time'].sleep; g['xray_restart_later'](1); g['time'].sleep=sl9; ok('Xray settings count as active only after the restart',open(W+'/.applied').read()=='H1' and ('systemctl','restart','xray') in UF and g['XPEND']==[False])
 g['gone_name']('oldname'); ok('gone names are kept over a restart','oldname' in open(g['GONEF']).read().split()); g.update(sv)
 b9=[]; PW.U.clear(); g['run'],r9=(lambda *a,**k:(b9.append(a),PW.U.update({a[-1]:1}) if a[0]=='useradd' else None,subprocess.CompletedProcess(a,0,'',''))[2]),g['run']; p9=g['pwd']; g['pwd']=PW; L9=[]; g['mkuser'](L9,'hh1','pw','never',kind='hy2'); g['mkuser'](L9,'ss1','pw','never',kind='ssh'); g['run'],g['pwd']=r9,p9
-ok('an account without SSH is closed from the first moment',('usermod','-L','hh1') in b9 and ('usermod','-L','ss1') not in b9 and [x.get('lk') for x in L9]==[True,False],b9)
+ok('a new account is closed until the guard rules are there',('usermod','-L','hh1') in b9 and ('usermod','-L','ss1') in b9 and [x.get('lk') for x in L9]==[True,True],b9)
 print('Keys, speed and two apps')
 k1=g['uxwg']('kk') if False else None; g['wjson'](g['T']+'/xwg.json',{'kk':{'k':'a','p':'b','ip':'1'},'mm':{'k':'c','p':'d','ip':'2'}}); g['uxwg_move']('kk','nn'); g['uxwg_move']('mm'); g['uxwg_move']('zz'); ok('WireGuard keys go with the user, and away with him',json.load(open(g['T']+'/xwg.json'))=={'nn':{'k':'a','p':'b','ip':'1'}})
 sv={k:g[k] for k in ('hy_kick','spd_list','spd_clear','uload_ro','bn_text','spy','uc_adr_save','pbanned')}; w_=g['shutil'].which; now=time.time()
@@ -561,4 +578,44 @@ def tg9(use):
     z=g['sload'](); return z['tgchat'],z['health'],z['report'],z['rhour'],z['tgbackup']
 r9=tg9(False); ok('restore, Cancel: Telegram and alerts stay as they are',r9==('111',True,True,9,True),r9); r9=tg9(True); ok('restore, OK: they come from the backup',r9==('222',False,False,3,False),r9); g['wjson'](g['SETF'],_s,0o600)
 ok('the support link is not read from the internet',"RXUP['tg']=" not in S)
+# OpenVPN in SSL / WebSocket: what is OpenVPN and what is not
+wg=dict(__name__='x'); wsrc=next(b for p_,_,b in docs if 'ws-ssh.py' in p_).replace('asyncio.run(main())',''); av=sys.argv; sys.argv=['x','1','2','1194']; exec(compile(wsrc,'ws','exec'),wg); sys.argv=av
+ov,pa=wg['isov'],wg['OVP'].match
+ok('the first packet of OpenVPN is known, SSH / VLESS / TLS / payloads are not',ov(bytes.fromhex('003638')+b'x'*53) and ov(bytes.fromhex('005650')) and not any(map(ov,(b'SSH-2.0-x',b'GET / HTTP/1.1',b'\x16\x03\x01',b'\x00'*3,b'\x00',b'',b'\r\n\r\n'))))
+ok('only the path /ovpn goes to OpenVPN',all(map(pa,(b'GET /ovpn HTTP/1.1',b'GET /ovpn?x=1 HTTP',b'GET ws://a.b/ovpn HTTP/1.1'))) and not any(map(pa,(b'GET / HTTP/1.1',b'GET /ovpnx HTTP/1.1',b'GET /a/ovpn HTTP/1.1',b'CONNECT a:22 HTTP/1.1',b'GET http://x/ HTTP/1.1\r\nX: /ovpn '))))
+# OpenVPN login: certificate or name + password
+import hashlib as hl9
+open(d9+'/pw','w').write('ann %s\n'%hl9.sha256(b'ann:s3cret %x').hexdigest()); open(d9+'/l.sh','w').write(g['OVLOGIN'].replace(g['OVD'],d9).replace('/run/rexui-ov-fail',d9+'/fail'))
+def lg9(n,p):
+    open(d9+'/up','w').write(n+'\n'+p+'\n'); return subprocess.run(['sh',d9+'/l.sh',d9+'/up'],env={'PATH':os.environ['PATH'],'untrusted_ip':'1.2.3.4'}).returncode
+def co9(**e): return subprocess.run(['sh',d9+'/c.sh'],env=dict({'PATH':os.environ['PATH'],'trusted_ip':'1.1.1.1'},**e)).returncode
+open(d9+'/c.sh','w').write(g['OVCONNECT'].replace(g['OVD'],d9)); x=[lg9('ann','s3cret %x'),lg9('ann','no'),lg9('bob','s3cret %x'),lg9('a;b','x'),lg9('','')]; ok('OpenVPN password: only the right one',x==[0,1,1,1,0],x)
+x=[co9(username='ann',common_name=''),co9(username='bob',common_name=''),co9(username='',common_name='ann',tls_serial_0='77'),co9(username='',common_name='ann'),co9(username='',common_name=''),co9(common_name='bob',tls_serial_0='77')]; ok('OpenVPN: active password user, or a certificate that is on the list',[bool(y) for y in x]==[False,True,False,True,True,True],x)
+for _ in range(20): lg9('ann','no')
+ok('OpenVPN: 20 wrong passwords close the door for that name and address',lg9('ann','s3cret %x')==1)
+for i in range(82): lg9('n%d'%i,'no')
+ok('OpenVPN: many names from one address are stopped too',lg9('new','x')==1 and open(d9+'/fail').read().count('\n')==100 and lg9('zoe','x')==1 and open(d9+'/fail').read().count('\n')==100,open(d9+'/fail').read().count('\n'))
+open(d9+'/fail','w').close(); P9=[subprocess.Popen(['sh',d9+'/l.sh',d9+'/up'],env={'PATH':os.environ['PATH'],'untrusted_ip':'5.5.5.5'}) for _ in range(60)]; [q.wait() for q in P9]
+ok('OpenVPN: 60 logins at once can not pass the limit',open(d9+'/fail').read().count('\n')==20,open(d9+'/fail').read().count('\n'))
+def lp9(n,p,ip='127.0.0.1'): open(d9+'/up','w').write(n+'\n'+p+'\n'); return subprocess.run(['sh',d9+'/l.sh',d9+'/up'],env={'PATH':os.environ['PATH'],'untrusted_ip' if '.' in ip else 'untrusted_ip6':ip}).returncode
+open(d9+'/fail','w').close(); [lp9('made%d'%i,'x') for i in range(30)]; ok('OpenVPN: made-up names through the proxy do not fill the list',open(d9+'/fail').read()=='' and lp9('ann','s3cret %x')==0)
+for i in range(22): lp9('ann','no','2001:db8:1:2:%x:1:2:3'%i)
+ok('OpenVPN: another IPv6 address of the same network is no new try',open(d9+'/fail').read().count('\n')==20 and lp9('ann','s3cret %x','2001:db8:1:2:9:9:9:9')==1 and lp9('ann','s3cret %x','2001:db8:1:3:9:9:9:9')==0,open(d9+'/fail').read()[:200])
+open(d9+'/fail','w').close()
+for i in range(22): lp9('ann','no',['2001:db8:5:6::%x','2001:0DB8:5:06::%x','2001:db8:5:6:0:0:0:%x'][i%3]%(i+1))
+ok('OpenVPN: a short written IPv6 address is the same network too',open(d9+'/fail').read().count('\n')==20 and lp9('ann','s3cret %x','2001:db8:5:6::ffff')==1 and lp9('ann','s3cret %x','2001:db8:77::1')==0,open(d9+'/fail').read()[:200])
+open(d9+'/fail','w').close(); [lp9('ann','no','2001:db8:9:%x::1'%i) for i in range(64)]; ok('OpenVPN: many networks of one /48 stop too',open(d9+'/fail').read().count('\n')==60 and lp9('ann','s3cret %x','2001:db8:9:ffff::1')==1 and lp9('ann','s3cret %x','2001:db8:a::1')==0,open(d9+'/fail').read().count('\n'))
+open(d9+'/fail','w').close(); [lp9('ann','no','::ffff:9.8.7.6') for i in range(21)]; ok('OpenVPN: an IPv4 address in IPv6 writing counts as IPv4',lp9('ann','s3cret %x','9.8.7.6')==1 and lp9('ann','s3cret %x','9.8.7.5')==0,open(d9+'/fail').read()[:90]); open(d9+'/fail','w').close()
+H9={'k3m9abz2xq':1,'kX3v_9QbT2w':1,'Zq7-aLm0RtYw':1,'aB3dE5fG7hJ9':0,'nT-4xWq8_Lz2':1,'s3cret %x':0,'Password123':0,'AliRaza2024':0,'Ali_Raza@2024!':0,'1234567890123':0,'a1b2c3d4e5':0,'a2b3c4d5e6':0,'p4ssw0rd12':0,'raza1990abc7x':0,'P4ssw0rd!2x':0,'jo7hn7k2mm':1,'q1w2e3r4t5':0,'aB3dE5':0}
+W9=lambda n,k:n+' '+hl9.sha256((n+':'+k).encode()).hexdigest()+(' +' if g['pw_random'](k,n) else '')+'\n'
+x={k:g['pw_random'](k,'john' if k[0]=='j' else 'x') for k in H9}; ok('which passwords count as random',x==dict((k,bool(v)) for k,v in H9.items()),[k for k in H9 if x[k]!=bool(H9[k])]); ok('the name is in it',not g['pw_random']('k3john9zq2','john'))
+open(d9+'/pw','w').write(''.join(W9('h%d'%i,k) for i,k in enumerate(H9))+W9('ann','s3cret %x'))
+import time as tm9
+F9=lambda n:open(d9+'/fail','w').write(''.join('h%d 127.0.0.1 %d\n'%(i,tm9.time()) for i in range(len(H9)) for _ in range(n)))
+F9(19); x=[lp9('h%d'%i,k)==0 for i,k in enumerate(H9)]; ok('OpenVPN: everybody comes in below the limit',all(x),x)
+F9(20); x=[lp9('h%d'%i,k)==0 for i,k in enumerate(H9)]; ok('OpenVPN: strangers can not lock out who has a random password, every other account stays protected',x==[bool(v) for v in H9.values()],dict(zip(H9,x)))
+n9=open(d9+'/fail').read(); ok('OpenVPN: a wrong random-looking password stays outside',lp9('h0','kX3v_9QbT2z')==1 and lp9('h10','kX3v_9QbT2z')==1 and open(d9+'/fail').read()==n9)
+ok('OpenVPN: the "+" is no part of a password',lp9('h0','k3m9abz2xq +')==1 and lp9('h0 +','k3m9abz2xq')==1)
+open(d9+'/fail','w').close()
+import fcntl; fl9=open(d9+'/fail.l','a'); fcntl.flock(fl9,fcntl.LOCK_EX); t9_=time.time(); x=lp9('ann','s3cret %x'); ok('OpenVPN: the right password waits for nobody',x==0 and time.time()-t9_<2,(x,time.time()-t9_)); fl9.close()
 print('\n%s'%('%d checks FAILED'%NOK[0] if NOK[0] else 'All checks passed')); sys.exit(1 if NOK[0] else 0)

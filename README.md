@@ -33,23 +33,12 @@
 
 ## ⚡ Install
 
-Log in to your VPS as `root` and run these 3 steps, one after the other:
+Log in to your VPS as `root` and paste this one line:
 
-**1. Update the system**
 ```bash
-apt update -y && apt upgrade -y
+apt update && apt install -y curl && curl -fsSL --http1.1 --retry 5 -o install.sh https://github.com/chaliraza777/ReXUI/releases/latest/download/install.sh && bash install.sh
 ```
-
-**2. Install curl**
-```bash
-apt install -y curl
-```
-
-**3. Install ReXUI**
-```bash
-curl -fsSL --http1.1 --retry 5 -o install.sh https://github.com/chaliraza777/ReXUI/releases/latest/download/install.sh && bash install.sh
-```
-At the end it prints the **panel link, login and the ports to open**. Save them. Running step 3 again later updates ReXUI and keeps users and settings.
+It updates the system and installs everything it needs by itself. At the end it prints the **panel link, login and the ports to open**. Save them. Running the same line again later updates ReXUI and keeps users and settings.
 
 ---
 
@@ -125,13 +114,11 @@ Security is part of ReXUI from the first install:
 
 ## 🆕 What's new
 
-- **Steadier connections:** adding, switching off or deleting a user does not touch anybody else, also with a Mixed inbound
-- **Your server stays closed from inside:** users of every protocol get the internet, not your databases, Docker or the panel's own services
-- **Limits that hold:** calls and games of SSH users count for the data limit, the speed limit of Hysteria2 stays on, one device limit for Hysteria2 and UDP Custom together
-- **DNS tunnels** work with the ufw firewall on, and V2Ray over DNS connects on slow lines too
-- **A careful restore:** it tells you what a backup would change, and puts everything back when something goes wrong
-- 👻 **Rex Assistant has a handbook:** 53 pages about protocols, inbounds, DNS and certificates in five languages, no AI key needed
-- **What's new in the panel:** the important changes before and after an update, and **Report a problem** opens our Telegram group
+- **OpenVPN inside SSL and WebSocket:** on the ports you have already, 443 and 80 with 443 mode on
+- **OpenVPN login with username and password:** one .ovpn file for all users. Files you gave out before go on working
+- **Install with one command:** it updates the system by itself
+- **Overview at a glance:** how many services are running, and whether the CDN and the DNS tunnels have a domain
+- **Rex Assistant is alive:** it thinks, sleeps, is afraid when a service stops, and understands loose Roman Urdu
 
 All changes and fixes: [latest release](https://github.com/chaliraza777/ReXUI/releases/latest)
 

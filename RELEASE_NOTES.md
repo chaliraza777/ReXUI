@@ -1,25 +1,29 @@
-### ReXUI v2.1.25
+### ReXUI v2.1.26
 
 **✨ New**
-- OpenVPN inside SSL, inside WebSocket, and inside both. It uses the same ports as SSH WebSocket, so there is no new port to open; with 443 mode on it works on 443 and 80. Choose it under Connection when you download the .ovpn file. It needs an app that can put OpenVPN in SSL or WebSocket
-- The panel sees the real address of these phones, so the device limit, the IP ban and the online map work for them too
-- OpenVPN login with username and password: one .ovpn file for all users, everybody types the own name and password. Choose it under Login when you download the file. The files with a certificate that you gave out before go on working
-- Overview shows how many of the services are running, and whether the CDN and the DNS tunnels have a domain
-- Restore is one clear screen: what comes back, what stays, then the progress and the result
-- Install is one command now. It updates the system by itself
-- Rex Assistant is alive: it thinks, yawns, sleeps on the top card, is afraid when a service stops and glad when a user is made. Who wakes it up gets a quarrel. Do not shake it
-- Rex Assistant understands loose Roman Urdu spelling and numbers as words, and remembers the user of the last question: "isko 5 din do"
+- V2Ray after an HTTP payload, without a proxy: VLESS and Trojan with TCP + TLS, WebSocket, HTTPUpgrade and XHTTP on port 443 and 80. The path of the payload is `/v2`, so the server knows that it is not SSH: `GET /v2 HTTP/1.1[crlf]Host: [host][crlf]Upgrade: websocket[crlf][crlf]`. It needs 443 mode and an app that can send a payload with V2Ray. The panel sees the real address, so the device limit and the IP ban work
+- New page "How to set up payloads" in the menu: ready payloads to copy for SSH, V2Ray and OpenVPN, what to write in the app with and without the CDN or an HTTP proxy, and what to do when it does not connect. In all five languages
 
 **🔧 Fixes**
-- After a restore or an update, the OpenVPN of every CPU core takes the new certificates and settings. Before, some connections could fail until the next restart of the server
-- A new OpenVPN password disconnects a phone that is still in with the old one
-- A UUID typed in the edit form works like the New UUID button: the old WireGuard key and open connections end
-- OpenVPN login: many wrong tries at once, or with many names from one address, are stopped
-- Backup and CSV: a date like 20270101 is read correctly
-- New, imported and restored SSH accounts open only when the guard rules are there
-- UDP Custom: disconnect works for a phone that has been connected for days too
-- A service can go back to a port that 443 mode uses as an extra one, like SSH WebSocket to 8880
-- Restore: the panel keeps its link, port, login and domain. Subscription links with the panel port of the old server go on working
-- OpenVPN login: many wrong tries do not hold up the users with the right password. A user with a random password, like the ones the panel makes, can not be locked out by the wrong tries of others
-- A restore that is cut off, for example by a restart of the server, no longer leaves accounts locked
-- DNS tunnels without a domain are not shown as stopped services any more
+- A V2Ray user who is enabled or renewed connects again at once. His address stayed blocked for up to a minute before
+- Disable, a new UUID, Disconnect and an IP ban also close V2Ray connections that came through SSH WebSocket TLS, the HTTP proxy or the DNS tunnel, and connections that were open before a restart of the panel. Only this user's own V2Ray connections are closed
+- V2Ray after a payload: the short block after Disconnect and the device limit also count on the SSH WebSocket ports, and one address can not take the room of the others with many open connections
+- UDP Custom: Disconnect does not touch an address that another user has by now
+- UDP Custom: a user who is disabled a second time shortly after the first is cut off at once, and nobody else's connection drops
+- UDP Custom: a user who is enabled again can connect at once
+- Restore: an account whose password could not be set is tried again at every start until it works. Notes of another server's backup stay out also when one note is the same
+- Users on a phone: no flash over the whole row when the switch is tapped
+- Add Inbound: VLESS HTTPUpgrade and Trojan with WebSocket, HTTPUpgrade or XHTTP can be made on port 443 / 80 again. The form refused them with "This setup needs its own port", only 1-click worked
+- A new UUID, an IP ban, Disconnect, Disable and taking a user out of an inbound end an open V2Ray connection at once, also one that has been open for hours. Other users behind the same address stay connected
+- The V2Ray device limit counts phones that have only one long connection. A phone that goes from Wi-Fi to mobile data is not stopped
+- Users who come through the CDN: the device limit and Disconnect keep the phone out there too. Before, only its direct way was blocked. Only this user from this address, without a restart of Xray
+- With a CDN domain set: a made-up address in the `X-Forwarded-For` header can not get anybody else's phone blocked for a minute any more
+- Disconnect of one device also closes its UDP Custom connection
+- UDP Custom: Disconnect and the IP ban also reach a phone that is connected but quiet
+- Two users behind the same address: the speed limit of one does not slow down UDP Custom of the other
+- New SSH accounts are closed from the very first moment until the guard rules are there
+- Passwords that the panel makes itself (trial, CSV, empty password) always count as random, so the wrong tries of others can not lock out these OpenVPN users
+- Old subscription link ports: a port of another program is not taken while that program restarts, and the firewall opening goes away with the port
+- Restore: the notes of a foreign backup do not mix with your own ones.
+- SSH WebSocket TLS: a server where stunnel started slowly gets the real address of the phones back by itself
+- The list of changes before an update is read from the signed release file

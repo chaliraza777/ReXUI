@@ -114,11 +114,10 @@ Security is part of ReXUI from the first install:
 
 ## 🆕 What's new
 
-- **OpenVPN inside SSL and WebSocket:** on the ports you have already, 443 and 80 with 443 mode on
-- **OpenVPN login with username and password:** one .ovpn file for all users. Files you gave out before go on working
-- **Install with one command:** it updates the system by itself
-- **Overview at a glance:** how many services are running, and whether the CDN and the DNS tunnels have a domain
-- **Rex Assistant is alive:** it thinks, sleeps, is afraid when a service stops, and understands loose Roman Urdu
+- **V2Ray after an HTTP payload:** VLESS and Trojan on port 443 and 80, without a proxy. The path of the payload is `/v2`
+- **Payload guide in the panel:** ready payloads for SSH, V2Ray and OpenVPN and what to write in the app, in five languages
+- **Cut off means cut off:** a new UUID, an IP ban, Disconnect or Disable ends an open V2Ray connection at once, and nobody else's
+- **The device limit sees long connections too**
 
 All changes and fixes: [latest release](https://github.com/chaliraza777/ReXUI/releases/latest)
 

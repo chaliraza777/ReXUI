@@ -63,6 +63,7 @@ b=bk('hal1'); b['users'][0].update(kind='ssh',pw='New-pass1'); g['restore'](b); 
 for x in us: x['lk']=False
 g['usave'](us); open(g['RSHALF'],'w').write('1'); calls.clear(); g['rs_heal'](); c=[x for x in calls if x[0][0]=='chpasswd']; u=next(x for x in g['uload']() if x['name']=='hal1'); ok('a restore that was cut off: Linux gets the password of the list, enforce opens the account',u['lk'] and any('hal1:New-pass1\n'==x[1] for x in c) and not os.path.exists(g['RSHALF']),(u['lk'],c))
 calls.clear(); g['rs_heal'](); ok('without the mark nothing is touched',not calls)
+b=bk('hal2'); b['users'][0].update(kind='ssh',pw='New-pass2',en=False); real_=g['run']; g['run']=lambda *a,**k: g['sp'].CompletedProcess(a,1,'','') if a[:2]==('usermod','-L') else real_(*a,**k); real_e=g['enforce']; g['enforce']=lambda *a,**k:None; g['restore'](b); g['run']=real_; g['enforce']=real_e; u=next(x for x in g['uload']() if x['name']=='hal2'); ok('restore: an account that could not be locked is not called locked',u['lk'] is False,u['lk'])
 s_=g['sload'](); s_.update(tgtoken='',tgchat='',tgbkpass=''); g['wjson'](g['SETF'],s_); b=bk('ali1'); b['settings']=dict(g['sload'](),tgtoken='123456789:'+'B'*35,tgchat='999',tgbkpass='longenough1'); real_e=g['enforce']; N9=[0]
 def boom(*a):
     N9[0]+=1
@@ -106,9 +107,9 @@ g['sub_old_set']([27516]); L9=g['ib_load'](); y9=dict(id='iold9',name='x',proto=
 ok('an inbound that is off leaves the port to the old links, and may still be turned on',27516 in g['SUBOL'] and 27516 not in g['ib_hports'](),g['SUBOL']); g['ib_save'](L9+[dict(y9,on=True)]); g['sub_old_listen']()
 ok('an inbound has the port of old links: the links give way',27516 not in g['SUBOL'] and 27516 not in g['ib_hports'](),g['SUBOL'])
 g['ib_save'](L9); g['sub_old_listen'](); ok('the inbound is gone: the old links are back',27516 in g['SUBOL'] and g['ib_hports']().get(27516)=='old subscription links',g['SUBOL']); g['sub_old_set']([])
-q9=so9.socket(); q9.setsockopt(so9.SOL_SOCKET,so9.SO_REUSEADDR,1); q9.bind(('0.0.0.0',27518)); q9.listen(1); sl9=g['ss_listeners']; g['ss_listeners']=lambda *a:{('tcp',27518):'nginx'}; g['sub_old_set']([27518]); q9.close(); g['sub_old_listen'](True); a9=27518 in g['SUBOL']; g['sub_old_listen'](); b9=27518 in g['SUBOL']; g['sub_old_set']([])
-ok('the port of another program is not taken while that one restarts, only at a new start or change',not a9 and b9,(a9,b9))
-q9=so9.socket(); q9.setsockopt(so9.SOL_SOCKET,so9.SO_REUSEADDR,1); q9.bind(('0.0.0.0',27519)); q9.listen(1); g['ss_listeners']=lambda *a:{('tcp',27519):'xray'}; g['sub_old_set']([27519]); q9.close(); g['sub_old_listen'](True); ok('a port that Xray lets go of is taken again',27519 in g['SUBOL']); g['sub_old_set']([]); g['ss_listeners']=sl9
+q9=so9.socket(); q9.setsockopt(so9.SOL_SOCKET,so9.SO_REUSEADDR,1); q9.bind(('0.0.0.0',27518)); q9.listen(1); sl9=g['ss_listeners']; g['ss_listeners']=lambda *a:{('tcp',27518):'nginx'}; g['sub_old_set']([27518]); q9.close(); g['ss_listeners']=lambda *a:{}; g['sub_old_listen'](); a9=27518 in g['SUBOL']; g['SUBOF'][27518]-=3700; g['sub_old_listen'](); b9=27518 in g['SUBOL']; g['sub_old_set']([])
+ok('the port of another program is not taken while that one restarts, only when it is gone for an hour',not a9 and b9,(a9,b9))
+q9=so9.socket(); q9.setsockopt(so9.SOL_SOCKET,so9.SO_REUSEADDR,1); q9.bind(('0.0.0.0',27519)); q9.listen(1); g['ss_listeners']=lambda *a:{('tcp',27519):'xray'}; g['sub_old_set']([27519]); q9.close(); g['sub_old_listen'](); ok('a port that Xray lets go of is taken again',27519 in g['SUBOL']); g['sub_old_set']([]); g['ss_listeners']=sl9
 for x in (None,5,[],'x',{'ports':[],'cert':'x'},{'ports':None,'cert':{'crt':5,'key':[]}}): r=g['restore'](dict(b2,srv=x,take=True)); ok('odd server part %r'%(x,),r['users']==1 and not r['part'],r)
 for k in list(allk):
     for v in (None,[],{},'\n;x',-1,1e99):
@@ -566,9 +567,9 @@ open(W+'/ws9.py','w').write(ws.replace("MAPD='/run/rexui-ws'","MAPD='%s'"%md).re
 import select as sl9; c9_=socket.create_connection(('127.0.0.1',m9)); c9_.sendall(b'RXD1\x01\x02\x03\x04'); wait(3); c9_.sendall(b'\x00hello'); rd9=sl9.select([xs,hs9],[],[],4)[0]; g9=xs.accept()[0].recv(20) if xs in rd9 else b''; c9_.close(); p9.kill(); ok('V2Ray on a slow DNS line is not taken for SSH',g9==b'\x00hello' and hs9 not in rd9,g9)
 # a new UUID also gives a new WireGuard key and cuts off who is in; Cancel keeps the alerts; the notes are named and hold no passwords; the support link is only in the signed file
 i9=S.index("elif a=='newuuid'"); ok('new UUID: the WireGuard key goes too, and open connections are cut',all(x in S[i9:i9+400] for x in ('uxwg_move(n)','xcut(n)')))
-g['IPSEEN'].clear(); g['BANS'].clear(); g['IPSEEN']['cutme']={'8.8.4.4':[1,time.time()],'127.10.0.1':[1,time.time()]}
+g['IPSEEN'].clear(); g['BANS'].clear(); g['IPSEEN']['cutme']={'8.8.4.4':[1,time.time()],'127.10.0.1':[1,time.time()],'8.8.4.5':[1,time.time()]}; g['DIRIP'][('cutme','8.8.4.4')]=time.time(); g['CDNIP'][('cutme','8.8.4.5')]=time.time()
 _ba,_dw=g['bans_apply'],g['dblk_write']; g['bans_apply']=g['dblk_write']=lambda *a:None; g['xcut']('cutme'); g['bans_apply'],g['dblk_write']=_ba,_dw
-ok('xcut: his addresses stay out for a minute',g['BANS'].get('8.8.4.4',0)>time.time()+50 and g['DBLK'].get('127.10.0.1',0)>time.time()+50 and 'cutme' not in g['IPSEEN']); g['BANS'].clear(); g['DBLK'].clear()
+ok('xcut: his addresses stay out for a minute',g['BANS'].get('8.8.4.4',0)>time.time()+50 and g['DBLK'].get('127.10.0.1',0)>time.time()+50 and 'cutme' not in g['IPSEEN']); ok('an address that is only in the header never gets into the firewall, only a rule for this user','8.8.4.5' not in g['BANS'] and ('cutme','8.8.4.5') in g['CDNB'] and ('cutme','8.8.4.4') not in g['CDNB'],(g['BANS'],g['CDNB'])); g['gone_name']('cutme'); ok('a deleted user takes his blocks with him',not g['CDNB'] and not g['CDNIP'] and not g['DIRIP']); g['BANS'].clear(); g['DBLK'].clear()
 ok('notes from a backup: no passwords',bool(g['MEMOBAD'].search('password: abc123')) and not g['MEMOBAD'].search('Ahmed pays on Friday') and "'memo':'notes of Rex Assistant'" in S)
 _s=g['sload'](); _n=g['wjson']
 def tg9(use):
@@ -618,4 +619,70 @@ n9=open(d9+'/fail').read(); ok('OpenVPN: a wrong random-looking password stays o
 ok('OpenVPN: the "+" is no part of a password',lp9('h0','k3m9abz2xq +')==1 and lp9('h0 +','k3m9abz2xq')==1)
 open(d9+'/fail','w').close()
 import fcntl; fl9=open(d9+'/fail.l','a'); fcntl.flock(fl9,fcntl.LOCK_EX); t9_=time.time(); x=lp9('ann','s3cret %x'); ok('OpenVPN: the right password waits for nobody',x==0 and time.time()-t9_<2,(x,time.time()-t9_)); fl9.close()
+# 2.1.26
+ok('the port of the form is text: it is made a number before 443 is checked',"x=dict(x,port=p)" in S and S.index('x=dict(x,port=p)')<S.index('hk_=ib_h(dict(x,proto=pr'))
+L_=[g['pw_new'](k,'john') for k in (8,9) for _ in range(300)]; ok('passwords made by the panel always count as random',all(g['pw_random'](x,'john') and re.fullmatch(r'[\w-]{10,12}',x) for x in L_))
+ok('the panel makes every short password with pw_new','secrets.token_urlsafe(6)' not in S and 'secrets.token_urlsafe(9)' not in S)
+g['memo_load'].__globals__['MEMOF']=tempfile.mkdtemp()+'/m.json'
+n_=lambda *a:[{'id':str(i),'t':1,'x':x} for i,x in enumerate(a)]; tx=lambda:sorted(x['x'] for x in g['memo_load']())
+r1=g['memo_restore'](n_('one','two')); t1=tx(); r2=g['memo_restore'](n_('strange')); t2=tx(); r3=g['memo_restore'](n_('one','three')); t3=tx()
+ok('notes of a backup: an empty server takes them, foreign ones do not mix, the own ones do',(r1,t1,r2,t2,r3,t3)==(True,['one','two'],False,['one','two'],True,['one','three','two']),(r1,t1,r2,t2,r3,t3))
+n4=g['memo_restore'](n_('one','x1','x2','x3','x4')); ok('notes of a backup: one note in common by chance is not enough',n4 is False and len(tx())==3,tx())
+m=g['LRE'].search('2026/12/29 01:00:00.1 from 9.8.7.6:5123 accepted tcp:a.b:443 [x >> direct] email: ann'); ok('log line: address, port and name',m and m.groups()==('9.8.7.6','5123','ann'),m and m.groups())
+sv={k:g[k] for k in ('run','xray_ports','h_on')}; CM=[]; w_=g['shutil'].which; g['shutil'].which=lambda x:'/x'
+OUT='0 0 [::ffff:1.1.1.1]:443 [::ffff:9.8.7.6]:5123\n\t cubic lastsnd:4 lastrcv:9000 lastack:3000\n0 0 1.1.1.1:443 9.8.7.6:77\n\t cubic lastsnd:4\n0 0 [2a01::1]:443 [2a01:5::7]:99\n\t cubic lastrcv:90000 lastack:90000\n'
+def run_(*a,**k): CM.append(a); return g['sp'].CompletedProcess(a,0,'' if '-K' in a else OUT,'')
+g['run']=run_; g['xray_ports']=lambda:[443]; g['h_on']=lambda:False
+ok('open connections of the kernel are read',g['xc_socks']()=={('9.8.7.6',5123):3.0,('9.8.7.6',77):0,('2a01:5::7',99):90.0},g['xc_socks']())
+t_=time.time(); g['XC'].update({'ann':{('9.8.7.6',5123):t_-500,('4.4.4.4',1):t_-500,('4.4.4.5',2):t_-2},'bob':{('9.8.7.6',77):t_-9}}); g['xc_look']()
+ok('closed connections are forgotten, new ones stay',set(g['XC']['ann'])=={('9.8.7.6',5123),('4.4.4.5',2)} and round(t_-g['XLONG']['ann']['9.8.7.6'][1])==3,g['XC'])
+CM.clear(); g['xc_cut']('ann'); ok('only the connections of this user are closed, not the ones of another user behind the same address','ann' not in {n for n,a in g['XC'].items() if a} and ('9.8.7.6',77) in g['XC']['bob'] and '9.8.7.6:5123' in CM[-1][-1] and ':77' not in CM[-1][-1],CM)
+ok('and only on the V2Ray ports, never SSH or the panel',') and ( sport = :443 or sport = :10809 )' in CM[-1][-1],CM[-1][-1])
+OS_=OUT; OUT='0 0 1.1.1.1:443 9.8.7.6:77 uid:0 ino:5 sk:a1 <->\n\t cubic lastrcv:4\n'; g['XC'].clear(); g['XCO'].clear(); g['XCI'].clear(); g['xc_add']('ann','9.8.7.6',77,t_); g['xc_look'](); x1=dict(g['XCI']); OUT=OUT.replace('sk:a1','sk:b2'); CM.clear(); g['xc_cut']('ann')
+x2=[c for c in CM if '-K' in c]; g['xc_add']('ann','9.8.7.6',77,t_); g['xc_look'](); g['xc_cut']('ann'); ok('the same address and port, but another connection by now: it stays; his own one is closed',x1=={('9.8.7.6',77):'a1'} and not x2 and len([c for c in CM if '-K' in c])==1,(x1,x2)); OUT=OS_; g['XCI'].clear()
+g['XC'].clear(); g['XCO'].clear(); g['xc_add']('ann','9.8.7.6',50,t_); g['xc_add']('bob','9.8.7.6',50,t_); ok('an address and port has one owner, the last one','bob' in g['XC'] and not g['XC']['ann'] and g['XCO'][('9.8.7.6',50)]=='bob')
+g['xc_add']('bob','127.0.0.1',60,t_); q_=g['xc_socks']; g['xc_socks']=lambda:{('9.8.7.6',50):0,('127.0.0.1',60):0}; g['xc_look'](); g['xc_socks']=q_; ok('proxy and DNS connections are known, but no device',('127.0.0.1',60) in g['XC']['bob'] and set(g['XLONG']['bob'])=={'9.8.7.6'})
+dx=tempfile.mkdtemp(); s_=(g['XCF'],g['XLOG'],g['XOFF'][0]); g['XCF']=dx+'/x.json'; g['XLOG']=dx+'/a.log'; ln='2026/12/29 01:00:00.1 from 9.8.7.6:%d accepted tcp:a.b:443 [x >> direct] email: %s\n'
+open(g['XLOG'],'w').write(ln%(1,'old')); g['XOFF'][0]=os.path.getsize(g['XLOG']); g['XCW'][0]=0; g['xc_save'](); open(g['XLOG'],'a').write(ln%(50,'cat')+ln%(61,'dan')); g['XC'].clear(); g['XCO'].clear(); g['IPSEEN'].clear(); g['xc_load'](os.path.getsize(g['XLOG']))
+ok('after a restart the open connections are known, with the new owner of a port, and nobody is online by it',g['XCO']=={('9.8.7.6',50):'cat',('127.0.0.1',60):'bob',('9.8.7.6',61):'dan'} and not g['IPSEEN'],(g['XCO'],g['IPSEEN']))
+g['XCF'],g['XLOG'],g['XOFF'][0]=s_; g['XCO'].clear()
+du=tempfile.mkdtemp(); s_=(g['XLOG'],g['XOFF'][0],g['xc_save']); g['xc_save']=lambda:None; g['XLOG']=du+'/a.log'; g['XOFF'][0]=0; g['XCW'][0]=0
+open(g['XLOG'],'w').write(''.join('2026/12/29 01:00:00.1 from %s accepted tcp:a.b:443 [x >> direct] email: eve\n'%x for x in ('udp:5.5.5.1:99','5.5.5.2:0','5.5.5.3:88','tcp:5.5.5.4:77'))); g['xlog_read']()
+x=[(('eve','5.5.5.%d'%i) in g['CDNIP'],g['direct']('eve','5.5.5.%d'%i),('eve','5.5.5.%d'%i) in g['UDPIP']) for i in (1,2,3,4)]; ok('only a TCP connection of its own counts as a real address, not UDP and not the header',x==[(True,False,True),(True,False,False),(False,True,False),(False,True,False)],x)
+g['XLOG'],g['XOFF'][0],g['xc_save']=s_; [g[k].clear() for k in ('DIRIP','UDPIP','IPSEEN','XC','XCO')]
+CB,CI=g['CDNB'],g['CDNIP']; CB.clear(); CI.clear(); t_=time.time(); CI.update({('ann','5.6.7.8'):t_,('ann','dead.beef'):t_,('ann','5.6.7.9'):t_-999}); CI.update({('bob','6.0.%d.%d'%(i//200,i%200)):t_ for i in range(80)})
+x=(g['cdn_block']('ann','5.6.7.8',60),g['cdn_block']('ann','dead.beef',60),g['cdn_block']('ann','5.6.7.9',60)); [g['cdn_block'](*k,60) for k in list(CI) if k[0]=='bob']; R_=[y for y in g['pbans_xray_rules']() if y['user']==['ann']]
+ok('behind the CDN: a rule for this user from this address, no made-up address, not without end',x==(True,False,False) and R_==[{'type':'field','user':['ann'],'source':['5.6.7.8'],'outboundTag':'block'}] and len(g['cdnb_now']()['bob'])==50,(x,R_))
+g['ban_lift']({'ann'}); CB[('bob','6.0.0.1')]=1; ok('behind the CDN: enabled again = free, and the time runs out','ann' not in g['cdnb_now']() and '6.0.0.1' not in g['cdnb_now']()['bob']); CB.clear(); CI.clear()
+def ucp(t0):
+    sv_={k:g[k] for k in ('uc_on','uc_cuts','uc_rules','uc_adr_save','UCT0')}; ur=g['urllib'].request.urlopen
+    class R_:
+        def __enter__(s): return s
+        def __exit__(s,*a): pass
+        def read(s): return b''
+    for k in ('uc_cuts','uc_rules','uc_adr_save'): g[k]=lambda *a:None
+    g['uc_on']=lambda:True; g['UCT0']=t0; g['urllib'].request.urlopen=lambda *a,**k:R_(); g['UCST']['base']=True; g['UCADR'].clear(); g['UCADR'].update({'old':{('1.1.1.1',5):time.time()-9000},'new':{('1.1.1.2',5):time.time()-9}}); g['UCACT'].clear()
+    try: g['uc_poll'](); return set(g['UCADR'])
+    finally: g['urllib'].request.urlopen=ur; g.update(sv_); g['UCADR'].clear()
+x=(ucp(time.time()-9000),ucp(time.time()-60)); ok('UDP Custom: an address that is silent for 2 hours is forgotten, but not right after a panel start',x==({'new'},{'new','old'}),x)
+g['XC'].clear(); now=time.time(); LO=g['long_over']
+def lo(X,lim,grp,wait=50):
+    g['XLONG'].clear(); g['XLONG']['u']={k:[now-v,now-1] for k,v in X.items()}; g['XOVER'].clear(); a=LO('u',lim,grp,now); g['XOVER'].update({k:v-wait for k,v in g['XOVER'].items()}); return a,LO('u',lim,grp,now)
+ok('long connections: a device too many is found after 45 seconds, the newest one',lo({'9.8.7.6':900,'5.5.5.5':100},1,{})==('','5.5.5.5'),lo({'9.8.7.6':900,'5.5.5.5':100},1,{}))
+ok('long connections: not at once, not within the limit, not IPv4 + IPv6 of one phone, not two addresses of one network',lo({'9.8.7.6':900,'5.5.5.5':100},1,{},5)==('','') and lo({'9.8.7.6':900,'5.5.5.5':100},2,{})==('','') and lo({'9.8.7.6':900,'2a01:5::7':100},1,{})==('','') and lo({'9.8.7.6':900,'9.8.7.9':100},1,{})==('',''))
+now=time.time(); _ba=g['bans_apply']; BA=[]; g['bans_apply']=lambda *a:BA.append(1); g['BANS'].clear(); g['BANBY'].clear()
+g['ban_min']('5.5.5.5','ann',now); g['ban_min']('6.6.6.6','bob',now); g['BANS']['7.7.7.7']=now+120; g['ban_min']('7.7.7.7','ann',now); g['ban_lift']({'ann'})
+ok('enabled again: the short block of this user ends, not the one of another user or of the device limit',set(g['BANS'])=={'6.6.6.6','7.7.7.7'} and g['BANS']['7.7.7.7']==now+120 and set(g['BANBY'])=={'6.6.6.6'} and BA==[1],(g['BANS'],g['BANBY']))
+g['bans_apply']=_ba; g['BANS'].clear(); g['BANBY'].clear()
+su={k:g[k] for k in ('uc_cut','ustate','hashy')}; UK=[]; g['uc_cut']=lambda n,ip=None:(UK.append(n),1)[1]; g['hashy']=lambda u:True; g['ustate']=lambda u,t=None:u['st']; g['UCCT'].clear()
+uq=g['uc_cuts']; g['uc_cuts']=lambda:None; g['UCCUT'].update({('1.1.1.1',5):9e9,('1.1.1.2',5):9e9}); g['UCCUO'].update({('1.1.1.1',5):'ud',('1.1.1.2',5):'zz'})
+for st_ in ('disabled','active','disabled'): g['UCON']['ud']=1; g['uc_enforce']([{'name':'ud','st':st_}])
+g['uc_cuts']=uq; ok('UDP Custom: enabled again, his address is open at once, not the one of another user',set(g['UCCUT'])=={('1.1.1.2',5)},g['UCCUT']); g['UCCUT'].clear(); g['UCCUO'].clear()
+ok('UDP Custom: disabled, enabled, disabled again: cut off at once both times',UK==['ud','ud'],UK); g['UCON'].clear(); g['UCCT'].clear()
+for k,v in su.items(): g[k]=v
+for k,v in sv.items(): g[k]=v
+g['shutil'].which=w_; g['XLONG'].clear(); g['XOVER'].clear()
+gp=S[S.index('function gpp()'):S.index('function onl()')]; o9=json.loads(S[S.index('\nwindow.RXI18N=')+15:].split('\n',1)[0].rstrip(';'))
+tx=set(re.findall(r"'((?:[A-Z]|101 )[^'<>\[\]{}$]{8,})'",gp))-{x for x in re.findall(r"'(CONNECT [^']*)'",gp)}; tx|=set(re.findall(r'<p class="note"[^>]*>([^<$]{9,})</p>',gp))
+ms=[(l,x) for l in o9 for x in tx-{'Cloudflare'} if x not in o9[l] and not any(re.fullmatch(re.escape(k).replace(r'\{\}','.*'),x) for k in o9[l] if '{}' in k)]; ok('payload guide: every text in every language',len(tx)>30 and not ms,(len(tx),ms[:6]))
 print('\n%s'%('%d checks FAILED'%NOK[0] if NOK[0] else 'All checks passed')); sys.exit(1 if NOK[0] else 0)

@@ -13,10 +13,11 @@ notices must be preserved in every copy and every modified version:
   1. The copyright notice "Copyright (C) 2026 Ali (chaliraza777)" in the source files,
      in this NOTICE file and in the README, next to any notice you add for your changes.
 
-  2. In the panel's web interface (its Appropriate Legal Notices), a visible line
-     "Powered by ReXUI" linking to https://github.com/chaliraza777/ReXUI, shown in the
-     sidebar / footer of the admin panel. You may add your own name next to it
-     (for example "MyPanel · Powered by ReXUI"), but not remove or hide it.
+  2. In the panel's web interface (its Appropriate Legal Notices), the visible line
+     "ReXUI ... Made by Ali" linking to https://github.com/chaliraza777/ReXUI, shown at the
+     top of the admin panel (up to version 2.1.26: "Powered by ReXUI" in the sidebar / footer).
+     You may add your own name next to it (for example "MyPanel · ReXUI · Made by Ali"),
+     but not remove or hide it.
 
   3. A modified version must say that it is based on ReXUI and link to the original
      repository: https://github.com/chaliraza777/ReXUI

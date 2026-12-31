@@ -114,10 +114,10 @@ Security is part of ReXUI from the first install:
 
 ## 🆕 What's new
 
-- **V2Ray after an HTTP payload:** VLESS and Trojan on port 443 and 80, without a proxy. The path of the payload is `/v2`
-- **Payload guide in the panel:** ready payloads for SSH, V2Ray and OpenVPN and what to write in the app, in five languages
-- **Cut off means cut off:** a new UUID, an IP ban, Disconnect or Disable ends an open V2Ray connection at once, and nobody else's
-- **The device limit sees long connections too**
+- **More compact on the computer and the phone:** one short menu, a smaller top bar, and a tab for Inbounds on the phone
+- **UDP Custom connects at the first try:** its firewall rules are changed in one step, and only when needed
+- **TCP Fast Open on port 443 and 80**
+- **Many small fixes:** alerts, restore, traffic numbers, the Back button of the phone, translations
 
 All changes and fixes: [latest release](https://github.com/chaliraza777/ReXUI/releases/latest)
 
@@ -147,7 +147,7 @@ All changes and fixes: [latest release](https://github.com/chaliraza777/ReXUI/re
 | NS | `vay` | `ns.yourdomain.com` | – | VayDNS |
 
 **6. In the panel:**
-- **Settings → SSL certificate:** get a Let's Encrypt certificate for `vpn.yourdomain.com` (or `menu` → certificate)
+- **Certificate:** run `menu` on the server → 7, it gets a Let's Encrypt certificate for `vpn.yourdomain.com` and renews it. A certificate of your own can be pasted in Settings → SSL certificate
 - **Settings → CDN:** `cdn.yourdomain.com` (Cloudflare → SSL/TLS → **Full**)
 - **Settings → DNS tunnels:** turn on SlowDNS / Slipstream / VayDNS with `t.`, `slip.`, `vay.yourdomain.com`
 - **Inbounds:** add your V2Ray inbounds, then add users in each users tab
@@ -156,7 +156,7 @@ All changes and fixes: [latest release](https://github.com/chaliraza777/ReXUI/re
 
 **More servers on one domain?** Give every server its own number: `vpn2`, `cdn2`, `ns2`, `t2`, `slip2`, `vay2` (and `t2 → ns2.yourdomain.com`). Server 3 gets `vpn3`, `ns3`, `t3` … and so on.
 
-> The panel has the same guide with your IP and domain filled in: **How to set up your server** (above "Powered by ReXUI").
+> The panel has the same guide with your IP and domain filled in: **How to set up your server** (at the bottom of the menu).
 
 **Common mistakes:** `ns` set to orange (DNS tunnels stop) · `t3 → ns` instead of `ns3` (wrong server) · ports or UDP 53 closed in the provider firewall · Anti-DDoS rules that expect SSH on web ports (see below).
 
@@ -385,7 +385,7 @@ ReXUI is free software under the **GNU General Public License v3.0**, with **add
 You can use, study, share and change it. If you share a changed version, it must stay under GPL-3.0 with its source code public, and it must keep:
 
 - the copyright line **© 2026 Ali (chaliraza777)**,
-- the **"Powered by ReXUI"** link in the panel,
+- the line **"ReXUI · Made by Ali"** with its link at the top of the panel,
 - a line saying it is **based on ReXUI**, with a link to this repository.
 
 © 2026 Ali ([chaliraza777](https://github.com/chaliraza777))

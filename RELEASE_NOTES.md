@@ -1,29 +1,44 @@
-### ReXUI v2.1.26
+### ReXUI v2.1.27
 
 **✨ New**
-- V2Ray after an HTTP payload, without a proxy: VLESS and Trojan with TCP + TLS, WebSocket, HTTPUpgrade and XHTTP on port 443 and 80. The path of the payload is `/v2`, so the server knows that it is not SSH: `GET /v2 HTTP/1.1[crlf]Host: [host][crlf]Upgrade: websocket[crlf][crlf]`. It needs 443 mode and an app that can send a payload with V2Ray. The panel sees the real address, so the device limit and the IP ban work
-- New page "How to set up payloads" in the menu: ready payloads to copy for SSH, V2Ray and OpenVPN, what to write in the app with and without the CDN or an HTTP proxy, and what to do when it does not connect. In all five languages
+- A more compact look on the computer and the phone. The menu is one short list without scrolling, and Log out is at the top
+- On the phone: a much smaller top bar, a tab for Inbounds at the bottom, and more of the page on the first screen
+- On the phone: an inbound needs less room, with protocol, port and TLS next to its state, and a tap on a text that ends in "…" shows all of it
+- TCP Fast Open works on port 443 and 80 too (443 mode). It needed a port of its own before
+- "Check now" on the Inbounds page asks the internet again every time. Before, the answer of the last 10 minutes was shown again
+
+- Version and credit stand together at the top of the panel
+- CSV file: a new column "inbounds" says which inbounds a user gets. Empty = all, as before, "none" = no inbound
 
 **🔧 Fixes**
-- A V2Ray user who is enabled or renewed connects again at once. His address stayed blocked for up to a minute before
-- Disable, a new UUID, Disconnect and an IP ban also close V2Ray connections that came through SSH WebSocket TLS, the HTTP proxy or the DNS tunnel, and connections that were open before a restart of the panel. Only this user's own V2Ray connections are closed
-- V2Ray after a payload: the short block after Disconnect and the device limit also count on the SSH WebSocket ports, and one address can not take the room of the others with many open connections
-- UDP Custom: Disconnect does not touch an address that another user has by now
-- UDP Custom: a user who is disabled a second time shortly after the first is cut off at once, and nobody else's connection drops
-- UDP Custom: a user who is enabled again can connect at once
-- Restore: an account whose password could not be set is tried again at every start until it works. Notes of another server's backup stay out also when one note is the same
-- Users on a phone: no flash over the whole row when the switch is tapped
-- Add Inbound: VLESS HTTPUpgrade and Trojan with WebSocket, HTTPUpgrade or XHTTP can be made on port 443 / 80 again. The form refused them with "This setup needs its own port", only 1-click worked
-- A new UUID, an IP ban, Disconnect, Disable and taking a user out of an inbound end an open V2Ray connection at once, also one that has been open for hours. Other users behind the same address stay connected
-- The V2Ray device limit counts phones that have only one long connection. A phone that goes from Wi-Fi to mobile data is not stopped
-- Users who come through the CDN: the device limit and Disconnect keep the phone out there too. Before, only its direct way was blocked. Only this user from this address, without a restart of Xray
-- With a CDN domain set: a made-up address in the `X-Forwarded-For` header can not get anybody else's phone blocked for a minute any more
-- Disconnect of one device also closes its UDP Custom connection
-- UDP Custom: Disconnect and the IP ban also reach a phone that is connected but quiet
-- Two users behind the same address: the speed limit of one does not slow down UDP Custom of the other
-- New SSH accounts are closed from the very first moment until the guard rules are there
-- Passwords that the panel makes itself (trial, CSV, empty password) always count as random, so the wrong tries of others can not lock out these OpenVPN users
-- Old subscription link ports: a port of another program is not taken while that program restarts, and the firewall opening goes away with the port
-- Restore: the notes of a foreign backup do not mix with your own ones.
-- SSH WebSocket TLS: a server where stunnel started slowly gets the real address of the phones back by itself
-- The list of changes before an update is read from the signed release file
+- A trial user who gets more days becomes a normal user. Before, he was deleted when his time or data ended
+- The assistant: "remove the days / data" takes them away again, it never asks to delete the user
+- Own payloads: V2Ray and OpenVPN work also when their path stands only in the part after [split]
+- A user whose inbounds were all deleted does not get the next new one by itself
+- The user page counts the last day like the panel: "Today", not "1 day"
+- The panel could stop doing anything until its restart when a user got a new UUID or a new name in the same second in which Xray restarted
+- UDP Custom and the port hopping of Hysteria2: their firewall rules are changed in one step now, and only when something changed. Before, they were built again every minute, and a new connection in that moment failed
+- Inbound alerts of Telegram stay on when the settings are saved
+- V2Ray users who were made before the first inbound get the first inbounds
+- Restore: inbounds on port 443 and 80 come back also when 443 mode is still off on the new server
+- An inbound can always be turned off, also when its certificate file is gone or 443 mode is off
+- Traffic of the server: OpenVPN, WireGuard and SSH with a speed limit are counted once, not twice
+- OpenVPN straight on port 443: the panel sees the real address, so the IP ban and the map work there too, and it uses all CPU cores
+- The Back button of the phone closes only the open window
+- The graph in the big card of Overview is not cut off any more, and small traffic is visible next to a peak
+- The assistant says it when the inbounds of a user do not answer, shows download and upload the right way round, opens the right page for logins, and does not say that a pasted certificate renews itself
+- News about an update comes only when the update is really there to install, and the message about a finished update comes once
+- The window of an update shows the step it is at
+- A restart of the panel does not send the daily backup and the daily report again
+- V2Ray goes on running during most of an update
+- Editing a user keeps his own SNI and Host
+- "Block email port 25" works for OpenVPN users within a minute, without a restart
+- The first or last user of a WebSocket inbound does not restart Xray for everybody any more
+- Bulk "Set device limit" leaves WireGuard users at one device
+- Reality Watch can not undo a change of the owner that was made during its check
+- The old default Reality inbound follows its listen address
+- A speed test that says nothing any more ends after 3 minutes
+- Menu: a backup knows the address of its server, a changed port restarts only what uses it, old V2Ray ports are free to use, and uninstall closes all the ports it opened
+- The login page says it when there is no internet
+- On the phone: a card that is opened from the search is not hidden behind the bar, the chosen settings tab is in view, and the Russian page does not move sideways
+- Clearer texts, and missing translations in Persian, Russian, Chinese and Arabic

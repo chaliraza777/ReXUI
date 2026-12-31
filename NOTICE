@@ -24,3 +24,9 @@ notices must be preserved in every copy and every modified version:
 
 Forks and changes are welcome. These terms only ask for fair credit; everything else
 in the GNU GPL v3 stays as it is.
+
+THIRD-PARTY FONT
+
+The panel contains a part of the font "Inter", Copyright (c) 2016 The Inter Project Authors
+<https://github.com/rsms/inter>, licensed under the SIL Open Font License, Version 1.1
+<https://openfontlicense.org>. This font is not under the GNU GPL.

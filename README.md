@@ -84,13 +84,18 @@ It updates the system and installs everything it needs by itself. At the end it 
 
 <p align="center"><img src="screenshots/dashboard.png" width="860" alt="Overview"><br><sub>Overview</sub></p>
 
-<p align="center"><img src="screenshots/phone.png" width="900" alt="ReXUI on a phone"><br><sub>On a phone: Overview · users · share an account · speed test · the page your customer sees</sub></p>
+<p align="center"><img src="screenshots/phone.png" width="900" alt="ReXUI on a phone"><br><sub>On a phone: Overview · users · online · speed test · the page your customer sees</sub></p>
 
 <table>
 <tr>
+<td align="center"><img src="screenshots/online-map.png" width="280" alt="Online: who, where and how fast"><br><sub>Online: who, where and how fast</sub></td>
+<td align="center"><img src="screenshots/users.png" width="280" alt="Users"><br><sub>Users</sub></td>
+<td align="center"><img src="screenshots/add-v2ray-user.png" width="280" alt="Add a user"><br><sub>Add a user</sub></td>
+</tr>
+<tr>
 <td align="center"><img src="screenshots/user-details.png" width="280" alt="User card"><br><sub>User card</sub></td>
 <td align="center"><img src="screenshots/inbounds.png" width="280" alt="Inbounds"><br><sub>Inbounds</sub></td>
-<td align="center"><img src="screenshots/online-map.png" width="280" alt="Online map"><br><sub>Online map</sub></td>
+<td align="center"><img src="screenshots/payload.png" width="280" alt="Payload guide"><br><sub>Payload guide</sub></td>
 </tr>
 </table>
 
@@ -114,10 +119,10 @@ Security is part of ReXUI from the first install:
 
 ## 🆕 What's new
 
-- **More compact on the computer and the phone:** one short menu, a smaller top bar, and a tab for Inbounds on the phone
-- **UDP Custom connects at the first try:** its firewall rules are changed in one step, and only when needed
-- **TCP Fast Open on port 443 and 80**
-- **Many small fixes:** alerts, restore, traffic numbers, the Back button of the phone, translations
+- **Easier to read on every screen:** a new clear font, darker texts, clearer lines, cards and buttons
+- **Side menu with numbers:** users of each protocol and who is online
+- **Adding a user is quick:** only the needed boxes and quick buttons, the rest under "More options"
+- **Tidier on the phone:** the user list starts higher, and Online shows at once how many users are on and with which protocol
 
 All changes and fixes: [latest release](https://github.com/chaliraza777/ReXUI/releases/latest)
 

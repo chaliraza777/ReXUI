@@ -685,7 +685,7 @@ g['shutil'].which=w_; g['XLONG'].clear(); g['XOVER'].clear()
 gp=S[S.index('function gpp()'):S.index('function onl()')]; o9=json.loads(S[S.index('\nwindow.RXI18N=')+15:].split('\n',1)[0].rstrip(';'))
 tx=set(re.findall(r"'((?:[A-Z]|101 )[^'<>\[\]{}$]{8,})'",gp))-{x for x in re.findall(r"'(CONNECT [^']*)'",gp)}; tx|=set(re.findall(r'<p class="note"[^>]*>([^<$]{9,})</p>',gp))
 ms=[(l,x) for l in o9 for x in tx-{'Cloudflare'} if x not in o9[l] and not any(re.fullmatch(re.escape(k).replace(r'\{\}','.*'),x) for k in o9[l] if '{}' in k)]; ok('payload guide: every text in every language',len(tx)>30 and not ms,(len(tx),ms[:6]))
-print('Version 2.1.27')
+print('Version 2.1.28')
 q={'__name__':'panel'}; T7=W+'/etc7'; os.makedirs(T7+'/panel'); exec(compile(panel[:panel.index("if __name__=='__main__':")].replace("T='/etc/tunnel'","T='%s'"%T7),'panel.py','exec'),q)
 q['run']=lambda *a,inp=None,t=40:(RQ.append((a,inp)),subprocess.CompletedProcess(a,0,'',''))[1]; RQ=[]; q['log']=lambda *a:None
 q['usave']([dict(name='a1',uuid=U,kind='v2ray',exp='never',lim=0,up=0,down=0,ibs=[]),dict(name='w1',uuid=U,kind='wg',exp='never',lim=0,up=0,down=0)])
@@ -735,4 +735,9 @@ sv=dict(g); g['usave']=lambda u:None; g['user_apply']=lambda r:r; g['setexp']=la
 def T_(): return {'name':'tt','trial':True,'exp':g['today'](),'expts':time.time()+3600,'kind':'ssh','up':0,'down':0,'lim':2.0,'en':True}
 u_=T_(); g['uload']=lambda:[u_]; g['bulk']({'action':'days','names':['tt'],'days':30}); a_=u_['trial']; u_=T_(); g['bulk']({'action':'days','scope':'all','days':30}); ok('days for a chosen trial user make him a normal one, days for everybody do not',a_ is False and u_['trial'] is True,(a_,u_['trial']))
 g.update(sv)
+_a=g['trial_new']({'rid':'r1','kind':'ssh'})['name']; _b=g['trial_new']({'rid':'r1','kind':'ssh'})['name']; _c=g['trial_new']({'rid':'r1','kind':'ovpn'})['name']; _d=g['trial_new']({'rid':'r2','kind':'ssh'})['name']
+ok('a trial asked for twice is made once, also after a restart: the number is kept with the user',_a==_b and len({_a,_c,_d})==3 and [bool(u.get('trid')) for u in g['uload']() if u['name']==_a]==[True],(_a,_b,_c,_d))
+_nt={x:open(x).read() for x in ('RELEASE_NOTES.md','RELEASE-%s.md'%g['RXVER'])}
+ok('the notes belong to this version',len(set(_nt.values()))==1 and _nt['RELEASE_NOTES.md'].startswith('### ReXUI v'+g['RXVER']+'\n'))
+ok('the font files are whole',len(g['FONT'])==8 and all(v[:4]==b'wOF2' and int.from_bytes(v[8:12],'big')==len(v) for v in g['FONT'].values()))
 print('\n%s'%('%d checks FAILED'%NOK[0] if NOK[0] else 'All checks passed')); sys.exit(1 if NOK[0] else 0)

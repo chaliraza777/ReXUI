@@ -1,44 +1,23 @@
-### ReXUI v2.1.27
+### ReXUI v2.1.28
 
 **✨ New**
-- A more compact look on the computer and the phone. The menu is one short list without scrolling, and Log out is at the top
-- On the phone: a much smaller top bar, a tab for Inbounds at the bottom, and more of the page on the first screen
-- On the phone: an inbound needs less room, with protocol, port and TLS next to its state, and a tap on a text that ends in "…" shows all of it
-- TCP Fast Open works on port 443 and 80 too (443 mode). It needed a port of its own before
-- "Check now" on the Inbounds page asks the internet again every time. Before, the answer of the last 10 minutes was shown again
-
-- Version and credit stand together at the top of the panel
-- CSV file: a new column "inbounds" says which inbounds a user gets. Empty = all, as before, "none" = no inbound
+- A new, clear font (Inter), sent by the panel itself: it looks the same on every computer and phone
+- The light theme is easier to read on weak screens: darker texts, clearer lines around cards, boxes and buttons, and visible empty meters
+- The side menu: sharper icons, a sign of its own for Payload, the number of users next to each protocol and the number of online users
+- Adding a user: only the needed boxes, with quick buttons for days, GB and devices. UUID, speed limit, reset day and the rest are under "More options"
+- Users on the phone: Bulk, Select and more are behind one "⋯" button, search and sort share one line, so the list starts higher
+- Online: how many users are online and with which protocol, then the map, and the users below it, the one with the most data today first. The long explanation is behind the "?"
 
 **🔧 Fixes**
-- A trial user who gets more days becomes a normal user. Before, he was deleted when his time or data ended
-- The assistant: "remove the days / data" takes them away again, it never asks to delete the user
-- Own payloads: V2Ray and OpenVPN work also when their path stands only in the part after [split]
-- A user whose inbounds were all deleted does not get the next new one by itself
-- The user page counts the last day like the panel: "Today", not "1 day"
-- The panel could stop doing anything until its restart when a user got a new UUID or a new name in the same second in which Xray restarted
-- UDP Custom and the port hopping of Hysteria2: their firewall rules are changed in one step now, and only when something changed. Before, they were built again every minute, and a new connection in that moment failed
-- Inbound alerts of Telegram stay on when the settings are saved
-- V2Ray users who were made before the first inbound get the first inbounds
-- Restore: inbounds on port 443 and 80 come back also when 443 mode is still off on the new server
-- An inbound can always be turned off, also when its certificate file is gone or 443 mode is off
-- Traffic of the server: OpenVPN, WireGuard and SSH with a speed limit are counted once, not twice
-- OpenVPN straight on port 443: the panel sees the real address, so the IP ban and the map work there too, and it uses all CPU cores
-- The Back button of the phone closes only the open window
-- The graph in the big card of Overview is not cut off any more, and small traffic is visible next to a peak
-- The assistant says it when the inbounds of a user do not answer, shows download and upload the right way round, opens the right page for logins, and does not say that a pasted certificate renews itself
-- News about an update comes only when the update is really there to install, and the message about a finished update comes once
-- The window of an update shows the step it is at
-- A restart of the panel does not send the daily backup and the daily report again
-- V2Ray goes on running during most of an update
-- Editing a user keeps his own SNI and Host
-- "Block email port 25" works for OpenVPN users within a minute, without a restart
-- The first or last user of a WebSocket inbound does not restart Xray for everybody any more
-- Bulk "Set device limit" leaves WireGuard users at one device
-- Reality Watch can not undo a change of the owner that was made during its check
-- The old default Reality inbound follows its listen address
-- A speed test that says nothing any more ends after 3 minutes
-- Menu: a backup knows the address of its server, a changed port restarts only what uses it, old V2Ray ports are free to use, and uninstall closes all the ports it opened
-- The login page says it when there is no internet
-- On the phone: a card that is opened from the search is not hidden behind the bar, the chosen settings tab is in view, and the Russian page does not move sideways
-- Clearer texts, and missing translations in Persian, Russian, Chinese and Arabic
+- The menu marked Setup and Payload at the same time. Now only the open page is marked
+- The text of the open page in the menu stays readable under the mouse
+- The boxes of the user form stand on one line, also when a label needs two lines
+- A "?" text stays open until it is closed
+- The assistant does not rest on the side menu any more, and his window stays next to him
+- Deleting many users at once is much faster: 600 users took more than 3 minutes, now about 5 seconds
+- On most pages the open panel needs about half the work on the computer: logo, graphs and assistant are drawn less often
+- User list: the date and the hours left of a trial stand below each other again
+- A user without any inbound does not get a new one by itself after all inbounds were deleted
+- A trial that is asked for again after a restart of the panel is not made twice
+- Back on the phone closes the upper one of two open windows
+- Map: the names of cities at the edge are not cut off any more
